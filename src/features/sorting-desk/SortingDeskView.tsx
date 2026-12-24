@@ -342,43 +342,46 @@ export function SortingDeskView() {
           animate={{ opacity: 1, x: 0, rotate: 0 }}
           exit={{ opacity: 0, x: -50, rotate: -1 }}
           transition={{ type: 'spring', stiffness: 250, damping: 24 }}
-          className={`rounded-2xl border border-border shadow-card-hover stock-${stockColor} ${
-            settings.showRuledLines ? 'ruled-surface' : ''
-          }`}
+          className={`overflow-hidden rounded-2xl border border-border shadow-card-hover stock-${stockColor}`}
         >
-          {/* Card top bar: source & top-right theme corner */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-6 pt-3 pb-2 min-h-[54px]">
-            <span className="font-serif text-[15px] text-ink-soft">
-              <em className="font-medium text-ink">{current.bookTitle}</em> · {current.author}
-              {current.locator.page ? (
-                <span className="ml-1.5 font-sans text-[11px] text-ink-muted">
-                  (p. {current.locator.page})
+          {/* Upper ruled writing surface ONLY (keeps controls below on crisp solid card stock!) */}
+          <div className={settings.showRuledLines ? 'ruled-surface' : ''}>
+            {/* Card top bar: source, handwritten № index & favorite */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-6 pt-3 pb-2 min-h-[54px]">
+              <span className="font-serif text-[15px] text-ink-soft">
+                <span className="mr-2 font-note text-[16px] text-ink-muted">
+                  № {String(stats.totalSorted + 1).padStart(3, '0')}
                 </span>
-              ) : null}
-            </span>
+                <em className="font-medium text-ink">{current.bookTitle}</em> · {current.author}
+                {current.locator.page ? (
+                  <span className="ml-1.5 font-sans text-[11px] text-ink-muted">
+                    (p. {current.locator.page})
+                  </span>
+                ) : null}
+              </span>
 
-            <button
-              type="button"
-              onClick={() => {
-                setFavorite((f) => {
-                  audioEngine.play(!f ? 'favorite' : 'plop');
-                  return !f;
-                });
-              }}
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-note text-[15px] transition-all active:scale-110 ${
-                favorite
-                  ? 'border-amber-500/50 bg-amber-400/20 text-amber-800 dark:text-amber-300'
-                  : 'border-border bg-paper/60 text-ink-muted hover:text-ink'
-              }`}
-              title="Favorite (shortcut F)"
-            >
-              <Star className={`h-3.5 w-3.5 ${favorite ? 'fill-current' : ''}`} />
-              {favorite ? 'Favorite' : 'Star'}
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFavorite((f) => {
+                    audioEngine.play(!f ? 'favorite' : 'plop');
+                    return !f;
+                  });
+                }}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-note text-[15px] transition-all active:scale-110 ${
+                  favorite
+                    ? 'border-amber-500/50 bg-amber-400/20 text-amber-800 dark:text-amber-300'
+                    : 'border-border bg-paper/60 text-ink-muted hover:text-ink'
+                }`}
+                title="Favorite (shortcut F)"
+              >
+                <Star className={`h-3.5 w-3.5 ${favorite ? 'fill-current' : ''}`} />
+                {favorite ? 'Favorite' : 'Star'}
+              </button>
+            </div>
 
-          <div className="space-y-5 px-6 py-5">
-            {/* Editable highlight text + inline emphasis toolbar */}
+            <div className="space-y-4 px-6 pt-4 pb-5">
+              {/* Editable highlight text + inline emphasis toolbar */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-sans text-[10px] uppercase tracking-[0.14em] text-ink-muted">
@@ -446,13 +449,17 @@ export function SortingDeskView() {
                 value={reflection}
                 onChange={(e) => setReflection(e.target.value)}
                 placeholder="Add a brief handwritten note or why this caught your eye…"
-                className="w-full bg-transparent font-note text-[19px] text-ink-soft placeholder:text-ink-muted/60 focus:outline-none"
+                className="w-full bg-transparent font-note text-[19px] text-ink-soft placeholder:text-ink-muted/70 focus:outline-none"
               />
             </div>
+            </div>
+          </div>
 
+          {/* Clean unruled categorization footer on solid card stock */}
+          <div className="space-y-4 border-t border-border/70 bg-paper/30 px-6 py-4">
             {/* Step 1: Card Kind */}
-            <div className="space-y-2 border-t border-border/50 pt-4">
-              <p className="font-sans text-[10px] font-medium uppercase tracking-[0.16em] text-ink-muted">
+            <div className="space-y-2">
+              <p className="font-sans text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted">
                 What kind of gem is this? (Keys 1–4)
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -488,7 +495,7 @@ export function SortingDeskView() {
 
             {/* Step 2: Top-right Corner Themes */}
             <div className="space-y-2">
-              <p className="font-sans text-[10px] font-medium uppercase tracking-[0.16em] text-ink-muted">
+              <p className="font-sans text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted">
                 Themes (Top-right corner of the card)
               </p>
               <div className="flex flex-wrap items-center gap-1.5">

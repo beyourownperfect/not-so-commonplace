@@ -307,6 +307,9 @@ export function ShuffleView() {
               className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px]"
             />
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Full quote from ${card.bookTitle}`}
               initial={{ opacity: 0, scale: 0.96, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 10 }}
@@ -325,6 +328,8 @@ export function ShuffleView() {
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
+                    aria-label={card.favorite ? 'Remove favorite' : 'Mark as favorite'}
+                    title={card.favorite ? 'Remove favorite' : 'Mark as favorite'}
                     onClick={() => void toggleFavorite(card.id)}
                     className={`rounded-full p-2 hover:bg-paper/60 ${
                       card.favorite ? 'text-amber-600 dark:text-amber-400' : 'text-ink-muted'
@@ -334,6 +339,8 @@ export function ShuffleView() {
                   </button>
                   <button
                     type="button"
+                    aria-label="Close full reading view"
+                    title="Close"
                     onClick={() => setExpanded(false)}
                     className="rounded-full p-2 text-ink-muted hover:bg-paper/60 hover:text-ink"
                   >

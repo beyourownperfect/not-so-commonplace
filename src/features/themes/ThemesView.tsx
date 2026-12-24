@@ -170,7 +170,7 @@ export function ThemesView() {
                   <span className="truncate font-hand text-[24px] leading-tight text-ink">
                     {t.name}
                   </span>
-                  <span className="font-sans text-[11px] text-ink-muted">{stat.count}</span>
+                  <span className="font-sans text-[11px] font-medium text-ink-muted">{stat.count}</span>
                 </div>
                 <div className="mt-2.5 flex min-h-[10px] items-center gap-1">
                   {stat.colors.slice(0, 7).map((col, idx) => (
@@ -182,7 +182,7 @@ export function ThemesView() {
                             ? STOCK_COLOR_META[col].darkSwatch
                             : STOCK_COLOR_META[col].swatch,
                       }}
-                      className="h-2 w-2 rounded-full border border-black/10"
+                      className="h-2.5 w-2.5 rounded-full border border-black/20 dark:border-white/25"
                     />
                   ))}
                 </div>

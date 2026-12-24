@@ -6,8 +6,8 @@
   --bg-paper: #f6f0e4;
   --bg-card: #fcf8ef;
   --ink: #2b2620;
-  --ink-soft: #595046;
-  --ink-muted: #8b8072;
+  --ink-soft: #52483e;
+  --ink-muted: #6f6457;
   --rule-line: rgba(132, 160, 184, 0.28);
   --rule-margin: rgba(196, 114, 102, 0.42);
   --border-soft: rgba(105, 89, 71, 0.16);
@@ -27,8 +27,8 @@
   --bg-paper: #191613;
   --bg-card: #24201b;
   --ink: #ede4d4;
-  --ink-soft: #c4b8a4;
-  --ink-muted: #8f8474;
+  --ink-soft: #ccc0ac;
+  --ink-muted: #a89c89;
   --rule-line: rgba(155, 175, 195, 0.14);
   --rule-margin: rgba(209, 123, 109, 0.34);
   --border-soft: rgba(235, 220, 195, 0.13);

@@ -29,7 +29,7 @@ export function AudioControls() {
         title={settings.birdsEnabled ? 'Pause birdsong' : 'Play calm birdsong ambience'}
       >
         <Bird className={`h-3.5 w-3.5 ${settings.birdsEnabled ? 'animate-pulse' : ''}`} />
-        <span className="hidden sm:inline">{settings.birdsEnabled ? 'Birds on' : 'Birds'}</span>
+        <span className="hidden xl:inline">{settings.birdsEnabled ? 'Birds on' : 'Birds'}</span>
       </button>
 
       {/* Sound mixer popover toggle */}

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Cloud, Download, FileArchive, Github, Upload, X } from 'lucide-react';
+import { ChevronDown, Cloud, Download, FileArchive, Github, Upload, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { audioEngine } from '../../audio/engine';
 import { formatShortDate } from '../../lib/text';
@@ -25,6 +25,7 @@ export function SettingsModal() {
 
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const [githubExpanded, setGithubExpanded] = useState(false);
   const importRef = useRef<HTMLInputElement | null>(null);
 
   const handleImportJson = async (files: FileList | null) => {
@@ -163,74 +164,93 @@ export function SettingsModal() {
               </div>
             </div>
 
-            {/* Private GitHub Repo Sync */}
-            <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-              <div className="flex items-center justify-between">
-                <p className="inline-flex items-center gap-1.5 font-sans text-[10px] font-medium uppercase tracking-[0.16em] text-ink-muted">
-                  <Github className="h-3.5 w-3.5" /> Private GitHub Sync (Optional · Later)
-                </p>
-                {settings.githubSync.lastSyncedAt && (
-                  <span className="font-sans text-[10px] text-emerald-700 dark:text-emerald-400">
-                    Synced {formatShortDate(settings.githubSync.lastSyncedAt)}
-                  </span>
-                )}
-              </div>
-              <p className="font-serif text-[14px] leading-relaxed text-ink-soft">
-                Commit your library as versioned JSON to a <strong>private</strong> GitHub repository so your second brain lives on the cloud forever. Your token stays strictly inside this browser.
-              </p>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <input
-                  type="text"
-                  value={settings.githubSync.owner}
-                  onChange={(e) => updateGitHubSync({ owner: e.target.value })}
-                  placeholder="GitHub username"
-                  className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={settings.githubSync.repo}
-                  onChange={(e) => updateGitHubSync({ repo: e.target.value })}
-                  placeholder="Private repo name"
-                  className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={settings.githubSync.branch}
-                  onChange={(e) => updateGitHubSync({ branch: e.target.value })}
-                  placeholder="Branch (main)"
-                  className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={settings.githubSync.folder}
-                  onChange={(e) => updateGitHubSync({ folder: e.target.value })}
-                  placeholder="Folder (vault)"
-                  className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
-                />
-              </div>
-              <input
-                type="password"
-                value={settings.githubSync.token}
-                onChange={(e) => updateGitHubSync({ token: e.target.value })}
-                placeholder="Fine-grained PAT (Contents: Read & Write on that private repo)"
-                className="w-full rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
-              />
-
+            {/* Private GitHub Repo Sync (calm collapsible accordion) */}
+            <div className="rounded-xl border border-border bg-card">
               <button
                 type="button"
-                disabled={syncing}
-                onClick={() => void handleGitHubSync()}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2.5 font-sans text-xs font-medium text-paper transition-opacity hover:opacity-90 disabled:opacity-50"
+                onClick={() => setGithubExpanded((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 p-4 text-left"
               >
-                <Cloud className="h-4 w-4" />
-                {syncing ? 'Syncing…' : 'Merge & Commit to GitHub'}
+                <div className="flex items-center gap-2">
+                  <Github className="h-3.5 w-3.5 text-ink-muted" />
+                  <span className="font-sans text-[11px] font-medium uppercase tracking-[0.12em] text-ink-soft">
+                    Private GitHub Sync (Optional · Later)
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {settings.githubSync.lastSyncedAt && (
+                    <span className="font-sans text-[10px] text-emerald-700 dark:text-emerald-400">
+                      Synced {formatShortDate(settings.githubSync.lastSyncedAt)}
+                    </span>
+                  )}
+                  <ChevronDown
+                    className={`h-4 w-4 text-ink-muted transition-transform ${
+                      githubExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                </div>
               </button>
 
-              {syncStatus && (
-                <p className="rounded-lg bg-accent-soft px-3 py-2 font-note text-base text-accent">
-                  {syncStatus}
-                </p>
+              {githubExpanded && (
+                <div className="space-y-3 border-t border-border/70 px-4 pb-4 pt-3">
+                  <p className="font-serif text-[14px] leading-relaxed text-ink-soft">
+                    Commit your library as versioned JSON to a <strong>private</strong> GitHub repository so your second brain lives on the cloud forever. Your token stays strictly inside this browser.
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={settings.githubSync.owner}
+                      onChange={(e) => updateGitHubSync({ owner: e.target.value })}
+                      placeholder="GitHub username"
+                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={settings.githubSync.repo}
+                      onChange={(e) => updateGitHubSync({ repo: e.target.value })}
+                      placeholder="Private repo name"
+                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={settings.githubSync.branch}
+                      onChange={(e) => updateGitHubSync({ branch: e.target.value })}
+                      placeholder="Branch (main)"
+                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={settings.githubSync.folder}
+                      onChange={(e) => updateGitHubSync({ folder: e.target.value })}
+                      placeholder="Folder (vault)"
+                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                    />
+                  </div>
+                  <input
+                    type="password"
+                    value={settings.githubSync.token}
+                    onChange={(e) => updateGitHubSync({ token: e.target.value })}
+                    placeholder="Fine-grained PAT (Contents: Read & Write on that private repo)"
+                    className="w-full rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                  />
+
+                  <button
+                    type="button"
+                    disabled={syncing}
+                    onClick={() => void handleGitHubSync()}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2.5 font-sans text-xs font-medium text-paper transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    <Cloud className="h-4 w-4" />
+                    {syncing ? 'Syncing…' : 'Merge & Commit to GitHub'}
+                  </button>
+
+                  {syncStatus && (
+                    <p className="rounded-lg bg-accent-soft px-3 py-2 font-note text-base text-accent">
+                      {syncStatus}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           </motion.div>

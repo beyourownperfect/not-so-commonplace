@@ -34,7 +34,7 @@ export default {
       boxShadow: {
         card: '0 2px 6px rgba(43, 41, 38, 0.05), 0 12px 28px -12px rgba(43, 41, 38, 0.14)',
         'card-hover': '0 4px 12px rgba(43, 41, 38, 0.07), 0 20px 38px -14px rgba(43, 41, 38, 0.2)',
-        stack: '0 1px 0 var(--bg-card), 0 2px 0 var(--border-soft), 0 6px 14px -6px rgba(43,41,38,0.12)',
+        stack: '0 2px 0 var(--bg-card), 0 3px 0 var(--border-soft), 0 5px 0 rgba(105,89,71,0.06), 0 10px 20px -10px rgba(43,41,38,0.18)',
       },
     },
   },

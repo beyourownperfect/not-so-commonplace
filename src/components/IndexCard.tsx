@@ -53,7 +53,7 @@ export function IndexCard({
     >
       {/* Top 4x6 header band (Ryan Holiday's top-right theme corner!) */}
       <header className="flex min-h-[54px] items-center justify-between gap-3 px-5 pt-2.5 pb-1.5">
-        <span className="inline-flex items-center gap-1.5 font-sans text-[10px] font-medium uppercase tracking-[0.14em] text-ink-muted">
+        <span className="inline-flex items-center gap-1.5 font-sans text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted">
           {KIND_ICONS[card.kind]}
           {kindMeta.shortLabel}
         </span>
