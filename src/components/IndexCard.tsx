@@ -2,6 +2,7 @@ import { BookOpen, Feather, Lightbulb, Quote, RotateCcw, Sparkles, Star, Trash2 
 import type { ReactNode } from 'react';
 import { CARD_KIND_META, type Card, type CardKind, type Theme } from '../db/schema';
 import { useAppStore } from '../store/useAppStore';
+import { FormattedQuote } from './FormattedQuote';
 
 const KIND_ICONS: Record<CardKind, ReactNode> = {
   craft: <Feather className="h-3.5 w-3.5" />,
@@ -86,7 +87,7 @@ export function IndexCard({
             compact ? 'text-[18px]' : 'text-[20px]'
           } ${card.kind === 'craft' ? 'italic' : ''}`}
         >
-          “{card.text}”
+          “<FormattedQuote text={card.text} />”
         </blockquote>
 
         {card.reflection && (

@@ -2,7 +2,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
   Clock,
+  Eraser,
   Feather,
+  Highlighter,
   Lightbulb,
   Plus,
   Quote,
@@ -10,10 +12,16 @@ import {
   Sparkles,
   Star,
   Trash2,
+  Underline,
   Upload,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { audioEngine } from '../../audio/engine';
+import {
+  FormattedQuote,
+  hasInlineMarkers,
+  stripInlineMarkers,
+} from '../../components/FormattedQuote';
 import {
   CARD_KIND_META,
   STOCK_COLOR_META,
@@ -36,7 +44,6 @@ export function SortingDeskView() {
   const stats = useAppStore((s) => s.stats);
   const settings = useAppStore((s) => s.settings);
   const keepCard = useAppStore((s) => s.keepCard);
-  const skipInboxCard = useAppStore((s) => s.skipInboxCard);
   const moveToTrash = useAppStore((s) => s.moveToTrash);
   const addTheme = useAppStore((s) => s.addTheme);
   const notify = useAppStore((s) => s.notify);
@@ -44,7 +51,27 @@ export function SortingDeskView() {
   const setActiveTab = useAppStore((s) => s.setActiveTab);
 
   const [inboxBookFilter, setInboxBookFilter] = useState<string>('all');
-  const allInbox = useMemo(() => cards.filter((c) => c.status === 'inbox'), [cards]);
+  const [skippedIds, setSkippedIds] = useState<string[]>([]);
+  const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Sort inbox strictly sequentially from Page 1 -> end of each book!
+  const allInbox = useMemo(() => {
+    const raw = cards.filter((c) => c.status === 'inbox');
+    return [...raw].sort((a, b) => {
+      if (a.bookId !== b.bookId) return a.bookTitle.localeCompare(b.bookTitle);
+      const pa = a.locator.page ?? Number.MAX_SAFE_INTEGER;
+      const pb = b.locator.page ?? Number.MAX_SAFE_INTEGER;
+      if (pa !== pb) return pa - pb;
+      const ca = a.locator.chapterIndex ?? Number.MAX_SAFE_INTEGER;
+      const cb = b.locator.chapterIndex ?? Number.MAX_SAFE_INTEGER;
+      if (ca !== cb) return ca - cb;
+      const pra = a.locator.paragraphIndex ?? Number.MAX_SAFE_INTEGER;
+      const prb = b.locator.paragraphIndex ?? Number.MAX_SAFE_INTEGER;
+      if (pra !== prb) return pra - prb;
+      return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+    });
+  }, [cards]);
+
   const inboxBooks = useMemo(() => {
     const map = new Map<string, { id: string; title: string; count: number }>();
     for (const c of allInbox) {
@@ -55,13 +82,19 @@ export function SortingDeskView() {
     return Array.from(map.values());
   }, [allInbox]);
 
-  const inbox = useMemo(
-    () =>
+  const inbox = useMemo(() => {
+    const filtered =
       inboxBookFilter === 'all'
         ? allInbox
-        : allInbox.filter((c) => c.bookId === inboxBookFilter),
-    [allInbox, inboxBookFilter],
-  );
+        : allInbox.filter((c) => c.bookId === inboxBookFilter);
+    // Keep skipped cards at the end of this session without mutating timestamps/page order
+    const skippedSet = new Set(skippedIds);
+    const active = filtered.filter((c) => !skippedSet.has(c.id));
+    const skipped = skippedIds
+      .map((id) => filtered.find((c) => c.id === id))
+      .filter((c): c is (typeof filtered)[number] => Boolean(c));
+    return [...active, ...skipped];
+  }, [allInbox, inboxBookFilter, skippedIds]);
   const current = inbox[0] ?? allInbox[0] ?? null;
 
   const [kind, setKind] = useState<CardKind>('quote');
@@ -115,6 +148,37 @@ export function SortingDeskView() {
       window.setTimeout(() => setStreakBurst(false), 1200);
     }
   }, [current, inbox.length, keepCard, kind, stockColor, selectedThemes, reflection, textDraft, favorite, notify]);
+
+  const handleSkip = () => {
+    if (!current || inbox.length <= 1) return;
+    audioEngine.play('flip');
+    setSkippedIds((prev) => [...prev.filter((id) => id !== current.id), current.id]);
+  };
+
+  const wrapSelection = (marker: '==' | '__') => {
+    const el = textAreaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    if (start === end) {
+      notify(`Select a few words in the quote first to ${marker === '==' ? 'highlight' : 'underline'} them.`);
+      return;
+    }
+    const selected = textDraft.slice(start, end);
+    // Toggle off if already wrapped with the same marker
+    const alreadyWrapped =
+      selected.startsWith(marker) && selected.endsWith(marker) && selected.length > 4;
+    const replacement = alreadyWrapped
+      ? selected.slice(2, -2)
+      : `${marker}${selected}${marker}`;
+    const updated = textDraft.slice(0, start) + replacement + textDraft.slice(end);
+    setTextDraft(updated);
+    audioEngine.play('plop');
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start, start + replacement.length);
+    });
+  };
 
   const handleTrash = useCallback(async () => {
     if (!current) return;
@@ -314,13 +378,66 @@ export function SortingDeskView() {
           </div>
 
           <div className="space-y-5 px-6 py-5">
-            {/* Editable highlight text */}
-            <textarea
-              value={textDraft}
-              onChange={(e) => setTextDraft(e.target.value)}
-              rows={Math.max(3, Math.min(8, Math.ceil(textDraft.length / 72)))}
-              className="w-full resize-none bg-transparent font-serif text-[21px] leading-[1.66] text-ink focus:outline-none"
-            />
+            {/* Editable highlight text + inline emphasis toolbar */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-sans text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+                  Select words to emphasize
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => wrapSelection('==')}
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-300/20 px-2.5 py-0.5 font-sans text-[11px] text-amber-900 transition-colors hover:bg-amber-300/35 dark:text-amber-200"
+                    title="Highlight selected words (==words==)"
+                  >
+                    <Highlighter className="h-3 w-3" /> Highlight
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => wrapSelection('__')}
+                    className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent-soft px-2.5 py-0.5 font-sans text-[11px] text-accent transition-colors hover:bg-accent/20"
+                    title="Underline selected words (__words__)"
+                  >
+                    <Underline className="h-3 w-3" /> Underline
+                  </button>
+                  {hasInlineMarkers(textDraft) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.play('plop');
+                        setTextDraft(stripInlineMarkers(textDraft));
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 font-sans text-[11px] text-ink-muted hover:text-ink"
+                      title="Clear all highlights and underlines"
+                    >
+                      <Eraser className="h-3 w-3" /> Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <textarea
+                ref={textAreaRef}
+                value={textDraft}
+                onChange={(e) => setTextDraft(e.target.value)}
+                rows={Math.max(3, Math.min(10, Math.ceil(textDraft.length / 72)))}
+                className="w-full resize-y bg-transparent font-serif text-[20px] leading-[1.68] text-ink focus:outline-none"
+              />
+
+              {hasInlineMarkers(textDraft) && (
+                <div className="rounded-xl border border-border/70 bg-paper/55 px-4 py-3">
+                  <p className="mb-1 font-sans text-[10px] uppercase tracking-[0.14em] text-ink-muted">
+                    Card preview
+                  </p>
+                  <p className="font-serif text-[19px] leading-[1.66] text-ink">
+                    “<FormattedQuote text={textDraft} />”
+                  </p>
+                </div>
+              )}
+            </div>
 
             {/* Marginalia reflection */}
             <div className="border-t border-border/50 pt-3">
@@ -450,7 +567,7 @@ export function SortingDeskView() {
                 {inbox.length > 1 && (
                   <button
                     type="button"
-                    onClick={() => void skipInboxCard(current.id)}
+                    onClick={handleSkip}
                     className="inline-flex items-center gap-1 rounded-full border border-border bg-paper/70 px-3 py-2 font-sans text-xs text-ink-muted transition-colors hover:border-accent/40 hover:text-ink"
                     title="Tuck to back of stack for later"
                   >

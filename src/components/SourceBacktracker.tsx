@@ -5,6 +5,7 @@ import { db } from '../db/database';
 import { pdfjsLib } from '../features/import/pdfExtractor';
 import { findEchoes } from '../lib/echoes';
 import { useAppStore } from '../store/useAppStore';
+import { FormattedQuote } from './FormattedQuote';
 
 export function SourceBacktracker() {
   const cardId = useAppStore((s) => s.backtrackCardId);
@@ -200,7 +201,7 @@ export function SourceBacktracker() {
                   </p>
                 )}
                 <blockquote className="rounded-md bg-amber-200/35 px-3 py-2 font-serif text-[19px] leading-relaxed text-ink dark:bg-amber-500/20">
-                  “{card.text}”
+                  “<FormattedQuote text={card.text} />”
                 </blockquote>
                 {card.locator.contextAfter && (
                   <p className="mt-2 font-serif text-[15px] leading-relaxed text-ink-muted">
@@ -285,7 +286,7 @@ export function SourceBacktracker() {
                 </div>
                 {echoes.length === 0 ? (
                   <p className="font-serif text-[15px] italic text-ink-muted">
-                    Add more books & themes to discover quiet echoes across your library.
+                    No strong cross-book match yet — semantic AI echoes are planned next so only genuinely connected quotes appear here.
                   </p>
                 ) : (
                   <div className="space-y-3">
@@ -297,7 +298,7 @@ export function SourceBacktracker() {
                         className={`block w-full rounded-xl border border-border p-4 text-left transition-all hover:border-accent/50 hover:shadow-card stock-${echo.stockColor}`}
                       >
                         <p className="font-serif text-[16px] leading-relaxed text-ink">
-                          “{echo.text}”
+                          “<FormattedQuote text={echo.text} />”
                         </p>
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-ink-muted">
                           <span className="font-serif">

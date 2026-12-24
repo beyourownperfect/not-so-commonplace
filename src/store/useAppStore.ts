@@ -88,7 +88,6 @@ interface AppState {
   // Mutations
   addTheme: (name: string, stockColor?: CardStockColor) => Promise<Theme>;
   deleteTheme: (id: string) => Promise<{ themeName: string; untaggedCount: number }>;
-  skipInboxCard: (id: string) => Promise<void>;
   updateCard: (id: string, patch: Partial<Card>) => Promise<void>;
   keepCard: (id: string, patch?: Partial<Card>) => Promise<boolean>; // returns true if milestone hit
   toggleFavorite: (id: string) => Promise<void>;
@@ -273,17 +272,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     );
     await get().refresh();
     return { themeName, untaggedCount };
-  },
-
-  skipInboxCard: async (id) => {
-    // Move card to the back of the inbox stack by bumping its createdAt older than the oldest inbox card
-    const inbox = get().cards.filter((c) => c.status === 'inbox');
-    if (inbox.length <= 1) return;
-    const oldest = inbox[inbox.length - 1];
-    const olderTs = new Date(new Date(oldest.createdAt).getTime() - 1000).toISOString();
-    await db.cards.update(id, { createdAt: olderTs, updatedAt: new Date().toISOString() });
-    audioEngine.play('flip');
-    await get().refresh();
   },
 
   updateCard: async (id, patch) => {

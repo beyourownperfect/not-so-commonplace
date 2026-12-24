@@ -1,6 +1,7 @@
 import { BookOpen, Star, Trash2 } from 'lucide-react';
 import { CARD_KIND_META, STOCK_COLOR_META, type Card, type Theme } from '../db/schema';
 import { useAppStore } from '../store/useAppStore';
+import { FormattedQuote } from './FormattedQuote';
 
 interface HighlightLedgerProps {
   cards: Card[];
@@ -52,7 +53,7 @@ export function HighlightLedger({
                 card.kind === 'craft' ? 'italic' : ''
               }`}
             >
-              “{card.text}”
+              “<FormattedQuote text={card.text} />”
             </blockquote>
 
             {card.reflection && (

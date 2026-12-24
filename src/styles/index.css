@@ -154,3 +154,38 @@
 .rotate-y-180 {
   transform: rotateY(180deg);
 }
+
+/* Inline quote emphasis markers (==highlight== and __underline__) */
+.quote-mark {
+  background: linear-gradient(
+    104deg,
+    rgba(240, 198, 92, 0) 0.6%,
+    rgba(240, 198, 92, 0.5) 2.5%,
+    rgba(240, 198, 92, 0.4) 94%,
+    rgba(240, 198, 92, 0.14) 98.5%
+  );
+  color: inherit;
+  padding: 0.04em 0.22em;
+  margin: 0 -0.04em;
+  border-radius: 0.22em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.dark .quote-mark {
+  background: linear-gradient(
+    104deg,
+    rgba(224, 174, 72, 0) 0.6%,
+    rgba(224, 174, 72, 0.34) 2.5%,
+    rgba(224, 174, 72, 0.26) 94%,
+    rgba(224, 174, 72, 0.08) 98.5%
+  );
+}
+
+.quote-underline {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  text-decoration-skip-ink: auto;
+}

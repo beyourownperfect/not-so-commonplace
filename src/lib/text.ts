@@ -44,6 +44,8 @@ export function cleanHighlightText(raw: string): string {
  */
 export async function computeFingerprint(bookTitle: string, text: string): Promise<string> {
   const normalized = `${bookTitle.toLowerCase().trim()}|${text
+    .replace(/==([^=\n]+)==/g, '$1')
+    .replace(/__([^_\n]+)__/g, '$1')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()}`;

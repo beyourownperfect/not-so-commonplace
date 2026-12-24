@@ -125,13 +125,15 @@ export function ImportModal() {
         }
 
         const existingFingerprints = new Set((await db.cards.toArray()).map((c) => c.fingerprint));
-        const now = new Date().toISOString();
+        const baseMs = Date.now();
         const newCards: Card[] = [];
 
-        for (const h of result.highlights) {
+        for (let idx = 0; idx < result.highlights.length; idx++) {
+          const h = result.highlights[idx];
           const fp = await computeFingerprint(book.title, h.text);
           if (existingFingerprints.has(fp)) continue;
           existingFingerprints.add(fp);
+          const ts = new Date(baseMs + idx).toISOString();
           newCards.push({
             id: uid('card'),
             bookId: book.id,
@@ -152,8 +154,8 @@ export function ImportModal() {
               contextAfter: h.contextAfter,
             },
             fingerprint: fp,
-            createdAt: now,
-            updatedAt: now,
+            createdAt: ts,
+            updatedAt: ts,
           });
         }
 
@@ -210,9 +212,10 @@ export function ImportModal() {
         const existingFingerprints = new Set((await db.cards.toArray()).map((c) => c.fingerprint));
         const bookCache = new Map<string, Book>();
         const newCards: Card[] = [];
-        const now = new Date().toISOString();
+        const baseMs = Date.now();
 
-        for (const item of parsed) {
+        for (let idx = 0; idx < parsed.length; idx++) {
+          const item = parsed[idx];
           const fp = await computeFingerprint(item.bookTitle, item.text);
           if (existingFingerprints.has(fp)) continue;
           existingFingerprints.add(fp);
@@ -224,6 +227,7 @@ export function ImportModal() {
             bookCache.set(key, book);
           }
 
+          const ts = new Date(baseMs + idx).toISOString();
           newCards.push({
             id: uid('card'),
             bookId: book.id,
@@ -242,8 +246,8 @@ export function ImportModal() {
               chapter: item.chapter,
             },
             fingerprint: fp,
-            createdAt: now,
-            updatedAt: now,
+            createdAt: ts,
+            updatedAt: ts,
           });
         }
 

@@ -36,6 +36,12 @@ describe('computeFingerprint', () => {
     const b = await computeFingerprint('Meditations', 'Quote two');
     expect(a).not.toBe(b);
   });
+
+  it('ignores inline highlight and underline markers when fingerprinting', async () => {
+    const plain = await computeFingerprint('My Friends', 'Some quiet moment of grace.');
+    const marked = await computeFingerprint('My Friends', 'Some ==quiet moment== of __grace__.');
+    expect(marked).toBe(plain);
+  });
 });
 
 describe('extractTextForQuadPoints', () => {
@@ -159,7 +165,7 @@ describe('mergeByUpdatedAt', () => {
 });
 
 describe('findEchoes', () => {
-  it('boosts related quotes from different books sharing themes or keywords', () => {
+  it('only returns strong cross-book echoes with real shared words (never same-book or theme-only filler)', () => {
     const mk = (id: string, bookId: string, text: string, themes: string[]): Card => ({
       id,
       bookId,
@@ -181,10 +187,10 @@ describe('findEchoes', () => {
     const target = mk('a', 'b1', 'Solitude teaches quiet courage.', ['loneliness']);
     const cross = mk('b', 'b2', 'In quiet solitude we find calm courage.', ['loneliness']);
     const sameBook = mk('c', 'b1', 'In quiet solitude we find calm courage.', ['loneliness']);
-    const unrelated = mk('d', 'b3', 'Bananas grow on tropical farms.', ['food']);
+    const themeOnly = mk('d', 'b3', 'Bananas grow on tropical farms.', ['loneliness']);
 
-    const echoes = findEchoes(target, [target, cross, sameBook, unrelated], 2);
+    const echoes = findEchoes(target, [target, cross, sameBook, themeOnly], 2);
+    expect(echoes).toHaveLength(1);
     expect(echoes[0].card.id).toBe('b');
-    expect(echoes.some((e) => e.card.id === 'd')).toBe(false);
   });
 });
