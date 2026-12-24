@@ -1,0 +1,190 @@
+import { describe, expect, it } from 'vitest';
+import type { Card } from '../src/db/schema';
+import {
+  parseKindleClippings,
+  parseKindleHtmlExport,
+  parseKOReaderJson,
+  parsePlainHighlights,
+  parseReadEraJson,
+} from '../src/features/import/clippingsParser';
+import { extractTextForQuadPoints, type PdfTextItemLike } from '../src/features/import/pdfExtractor';
+import { mergeByUpdatedAt } from '../src/features/sync/backup';
+import { findEchoes } from '../src/lib/echoes';
+import { cleanHighlightText, computeFingerprint } from '../src/lib/text';
+
+describe('cleanHighlightText', () => {
+  it('fixes PDF hyphenated line breaks and ligatures', () => {
+    expect(cleanHighlightText('A quiet wis-\ndom of \uFB01nding peace.')).toBe(
+      'A quiet wisdom of finding peace.',
+    );
+  });
+
+  it('normalizes extra spaces before punctuation', () => {
+    expect(cleanHighlightText('Live   simply ,  slowly .')).toBe('Live simply, slowly.');
+  });
+});
+
+describe('computeFingerprint', () => {
+  it('produces identical hashes regardless of casing or punctuation', async () => {
+    const a = await computeFingerprint('Meditations', 'Waste no more time!');
+    const b = await computeFingerprint('  meditations ', 'waste no more time');
+    expect(a).toBe(b);
+  });
+
+  it('differs across distinct quotes', async () => {
+    const a = await computeFingerprint('Meditations', 'Quote one');
+    const b = await computeFingerprint('Meditations', 'Quote two');
+    expect(a).not.toBe(b);
+  });
+});
+
+describe('extractTextForQuadPoints', () => {
+  it('slices mid-line highlights accurately and returns surrounding context', () => {
+    const items: PdfTextItemLike[] = [
+      { str: 'Before line text. ', transform: [12, 0, 0, 12, 10, 500], width: 100, height: 12 },
+      { str: '0123456789ABCDEF', transform: [12, 0, 0, 12, 110, 500], width: 160, height: 12 },
+      { str: ' Following words here.', transform: [12, 0, 0, 12, 270, 500], width: 120, height: 12 },
+    ];
+    // Highlight only middle half of second item: x from 150 to 230
+    const quad = [150, 512, 230, 512, 150, 498, 230, 498];
+    const result = extractTextForQuadPoints(items, quad);
+    expect(result.text).toBe('456789AB');
+    expect(result.contextBefore).toContain('Before line text');
+    expect(result.contextAfter).toContain('Following words');
+  });
+
+  it('orders multi-line highlights top to bottom', () => {
+    const items: PdfTextItemLike[] = [
+      { str: 'First line', transform: [12, 0, 0, 12, 10, 520], width: 80, height: 12 },
+      { str: 'Second line', transform: [12, 0, 0, 12, 10, 500], width: 90, height: 12 },
+    ];
+    // Deliberately pass bottom line quad first
+    const quads = [
+      10, 512, 100, 512, 10, 498, 100, 498,
+      10, 532, 90, 532, 10, 518, 90, 518,
+    ];
+    const result = extractTextForQuadPoints(items, quads);
+    expect(result.text).toBe('First line Second line');
+  });
+});
+
+describe('clippings parsers', () => {
+  it('parses Kindle My Clippings.txt, flips author names, ignores bookmarks, attaches notes', () => {
+    const raw = `\uFEFFMeditations (Aurelius, Marcus)
+- Your Highlight on page 42 | Location 500-502 | Added on Monday
+The happiness of your life depends upon the quality of your thoughts.
+==========
+Meditations (Aurelius, Marcus)
+- Your Note on page 42 | Location 502 | Added on Monday
+Read this every morning.
+==========
+Meditations (Aurelius, Marcus)
+- Your Bookmark on page 43 | Location 510 | Added on Monday
+==========`;
+    const parsed = parseKindleClippings(raw);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].bookTitle).toBe('Meditations');
+    expect(parsed[0].author).toBe('Marcus Aurelius');
+    expect(parsed[0].page).toBe(42);
+    expect(parsed[0].note).toBe('Read this every morning.');
+  });
+
+  it('parses KOReader JSON exports', () => {
+    const raw = JSON.stringify({
+      title: 'Walden',
+      author: 'Henry David Thoreau',
+      entries: [
+        { text: 'I went to the woods because I wished to live deliberately.', page: 88, chapter: 'Where I Lived' },
+      ],
+    });
+    const parsed = parseKOReaderJson(raw);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].chapter).toBe('Where I Lived');
+  });
+
+  it('parses plain markdown blockquote notes', () => {
+    const parsed = parsePlainHighlights('> First quote here.\n\n> Second quote here.', 'Book', 'Author');
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0].text).toBe('First quote here.');
+  });
+
+  it('parses Kindle App HTML notebook exports with notes', () => {
+    const html = `
+      <div class="bookTitle">The Obstacle Is the Way</div>
+      <div class="authors">Ryan Holiday</div>
+      <div class="noteHeading">Highlight (yellow) - Chapter 1 > Page 18</div>
+      <div class="noteText">The impediment to action advances action.</div>
+      <div class="noteHeading">Note - Chapter 1 > Page 18</div>
+      <div class="noteText">Great reminder for hard weeks.</div>
+    `;
+    const parsed = parseKindleHtmlExport(html);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].bookTitle).toBe('The Obstacle Is the Way');
+    expect(parsed[0].author).toBe('Ryan Holiday');
+    expect(parsed[0].page).toBe(18);
+    expect(parsed[0].note).toBe('Great reminder for hard weeks.');
+  });
+
+  it('parses ReadEra JSON citation exports', () => {
+    const raw = JSON.stringify({
+      docs: [
+        {
+          data: { doc_title: 'Walden', doc_authors: 'Thoreau' },
+          citations: [{ note_body: 'Simplicity, simplicity, simplicity!', note_page: 91, note_comment: 'Classic.' }],
+        },
+      ],
+    });
+    const parsed = parseReadEraJson(raw);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].bookTitle).toBe('Walden');
+    expect(parsed[0].page).toBe(91);
+    expect(parsed[0].note).toBe('Classic.');
+  });
+});
+
+describe('mergeByUpdatedAt', () => {
+  it('keeps the newer copy of conflicting records without losing unique items', () => {
+    const local = [
+      { id: '1', updatedAt: '2026-01-01T10:00:00Z', val: 'old' },
+      { id: '2', updatedAt: '2026-01-02T10:00:00Z', val: 'local-only' },
+    ];
+    const remote = [
+      { id: '1', updatedAt: '2026-01-03T10:00:00Z', val: 'newer-remote' },
+      { id: '3', updatedAt: '2026-01-02T10:00:00Z', val: 'remote-only' },
+    ];
+    const merged = mergeByUpdatedAt(local, remote);
+    expect(merged).toHaveLength(3);
+    expect(merged.find((m) => m.id === '1')?.val).toBe('newer-remote');
+  });
+});
+
+describe('findEchoes', () => {
+  it('boosts related quotes from different books sharing themes or keywords', () => {
+    const mk = (id: string, bookId: string, text: string, themes: string[]): Card => ({
+      id,
+      bookId,
+      bookTitle: bookId,
+      author: bookId,
+      text,
+      kind: 'quote',
+      themes,
+      reflection: '',
+      favorite: false,
+      status: 'kept',
+      stockColor: 'cream',
+      locator: { type: 'manual' },
+      fingerprint: id,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    });
+
+    const target = mk('a', 'b1', 'Solitude teaches quiet courage.', ['loneliness']);
+    const cross = mk('b', 'b2', 'In quiet solitude we find calm courage.', ['loneliness']);
+    const sameBook = mk('c', 'b1', 'In quiet solitude we find calm courage.', ['loneliness']);
+    const unrelated = mk('d', 'b3', 'Bananas grow on tropical farms.', ['food']);
+
+    const echoes = findEchoes(target, [target, cross, sameBook, unrelated], 2);
+    expect(echoes[0].card.id).toBe('b');
+    expect(echoes.some((e) => e.card.id === 'd')).toBe(false);
+  });
+});

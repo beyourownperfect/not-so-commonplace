@@ -1,0 +1,156 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-paper: #f6f0e4;
+  --bg-card: #fcf8ef;
+  --ink: #2b2620;
+  --ink-soft: #595046;
+  --ink-muted: #8b8072;
+  --rule-line: rgba(132, 160, 184, 0.28);
+  --rule-margin: rgba(196, 114, 102, 0.42);
+  --border-soft: rgba(105, 89, 71, 0.16);
+  --accent: #9e5a42;
+  --accent-soft: rgba(158, 90, 66, 0.12);
+
+  /* Robert Greene inspired soft archival index-card stocks */
+  --stock-cream: #fcf8ef;
+  --stock-rose: #f9ebe6;
+  --stock-sage: #ebf1e8;
+  --stock-sky: #eaf0f4;
+  --stock-lavender: #f0ecf5;
+  --stock-amber: #f9f1de;
+}
+
+.dark {
+  --bg-paper: #191613;
+  --bg-card: #24201b;
+  --ink: #ede4d4;
+  --ink-soft: #c4b8a4;
+  --ink-muted: #8f8474;
+  --rule-line: rgba(155, 175, 195, 0.14);
+  --rule-margin: rgba(209, 123, 109, 0.34);
+  --border-soft: rgba(235, 220, 195, 0.13);
+  --accent: #d89172;
+  --accent-soft: rgba(216, 145, 114, 0.16);
+
+  --stock-cream: #24201b;
+  --stock-rose: #2c2120;
+  --stock-sage: #202721;
+  --stock-sky: #1e242a;
+  --stock-lavender: #26212b;
+  --stock-amber: #2b2419;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-paper);
+    color: var(--ink);
+    font-family: 'EB Garamond', Georgia, serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    transition: background-color 0.35s ease, color 0.35s ease;
+  }
+
+  /* Subtle archival cotton-paper grain */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 40;
+    opacity: 0.032;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  }
+
+  .dark body::before {
+    opacity: 0.045;
+  }
+
+  ::selection {
+    background: rgba(216, 155, 102, 0.3);
+    color: var(--ink);
+  }
+}
+
+/* Classic 4x6 ruled index card lines */
+.ruled-surface {
+  background-image:
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 53px,
+      var(--rule-margin) 53px,
+      var(--rule-margin) 54.5px,
+      transparent 54.5px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 30px,
+      var(--rule-line) 30px,
+      var(--rule-line) 31px
+    );
+  background-position: 0 0, 0 54px;
+}
+
+/* Subtle index card stock backgrounds */
+.stock-cream {
+  background-color: var(--stock-cream);
+}
+.stock-rose {
+  background-color: var(--stock-rose);
+}
+.stock-sage {
+  background-color: var(--stock-sage);
+}
+.stock-sky {
+  background-color: var(--stock-sky);
+}
+.stock-lavender {
+  background-color: var(--stock-lavender);
+}
+.stock-amber {
+  background-color: var(--stock-amber);
+}
+
+/* Handwritten underline squiggle */
+.hand-underline {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='10' viewBox='0 0 100 10'%3E%3Cpath d='M0 7 Q 25 2 50 6 T 100 5' fill='none' stroke='%23b5654d' stroke-width='2' stroke-linecap='round' opacity='0.55'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-position: bottom;
+  padding-bottom: 4px;
+}
+
+/* Gentle deckle paper scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-soft);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+/* 3D flip card helpers */
+.perspective-1000 {
+  perspective: 1100px;
+}
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
