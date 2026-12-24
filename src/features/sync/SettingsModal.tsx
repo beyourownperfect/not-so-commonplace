@@ -19,6 +19,9 @@ export function SettingsModal() {
   const updateGitHubSync = useAppStore((s) => s.updateGitHubSync);
   const refresh = useAppStore((s) => s.refresh);
   const notify = useAppStore((s) => s.notify);
+  const booksCount = useAppStore((s) => s.books.length);
+  const cardsCount = useAppStore((s) => s.cards.filter((c) => c.status !== 'trash').length);
+  const themesCount = useAppStore((s) => s.themes.length);
 
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
@@ -79,7 +82,10 @@ export function SettingsModal() {
               <div>
                 <h2 className="font-hand text-3xl text-ink">Vault Backup & Preferences</h2>
                 <p className="font-serif text-[15px] text-ink-soft">
-                  Local-first storage with indestructible GitHub cloud backups.
+                  Saved locally in <strong>this browser</strong> — export JSON or sync to move between laptops.
+                </p>
+                <p className="mt-1 font-sans text-[11px] text-ink-muted">
+                  This browser currently holds {booksCount} book{booksCount === 1 ? '' : 's'} · {cardsCount} highlight{cardsCount === 1 ? '' : 's'} · {themesCount} theme{themesCount === 1 ? '' : 's'}
                 </p>
               </div>
               <button

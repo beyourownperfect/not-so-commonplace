@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Card } from '../src/db/schema';
+import { stripInlineMarkers } from '../src/components/FormattedQuote';
+import { VaultExportSchema, type Card } from '../src/db/schema';
 import {
   parseKindleClippings,
   parseKindleHtmlExport,
@@ -192,5 +193,67 @@ describe('findEchoes', () => {
     const echoes = findEchoes(target, [target, cross, sameBook, themeOnly], 2);
     expect(echoes).toHaveLength(1);
     expect(echoes[0].card.id).toBe('b');
+  });
+});
+
+describe('VaultExportSchema round-trip safety', () => {
+  it('accepts legacy backups with removed fields and preserves inline highlight/underline marks', () => {
+    const legacy = {
+      schemaVersion: 1,
+      exportedAt: '2026-12-24T00:00:00Z',
+      books: [
+        {
+          id: 'b1',
+          title: 'My Friends',
+          author: 'Frederick Buechner',
+          format: 'pdf',
+          hasLocalFile: true,
+          coverColor: 'amber',
+          addedAt: '2026-12-24T00:00:00Z',
+          updatedAt: '2026-12-24T00:00:00Z',
+          lastImportedAt: '2026-12-24T00:00:00Z', // legacy removed field
+        },
+      ],
+      themes: [
+        {
+          id: 't1',
+          name: 'Friendship',
+          stockColor: 'sage',
+          description: 'Legacy description', // legacy removed field
+          createdAt: '2026-12-24T00:00:00Z',
+          updatedAt: '2026-12-24T00:00:00Z',
+        },
+      ],
+      cards: [
+        {
+          id: 'c1',
+          bookId: 'b1',
+          bookTitle: 'My Friends',
+          author: 'Frederick Buechner',
+          text: 'The ==quiet grace== of __old friends__.',
+          kind: 'craft',
+          themes: ['t1'],
+          reflection: 'Keep close.',
+          favorite: true,
+          status: 'kept',
+          stockColor: 'sage',
+          locator: { type: 'pdf', page: 12, highlightColor: 'yellow' },
+          fingerprint: 'fp_1',
+          createdAt: '2026-12-24T00:00:00Z',
+          updatedAt: '2026-12-24T00:00:00Z',
+        },
+      ],
+      stats: {
+        id: 'stats',
+        totalSorted: 5,
+        currentStreak: 3, // legacy removed field
+      },
+    };
+
+    const parsed = VaultExportSchema.parse(legacy);
+    expect(parsed.books).toHaveLength(1);
+    expect(parsed.cards[0].text).toBe('The ==quiet grace== of __old friends__.');
+    expect(stripInlineMarkers(parsed.cards[0].text)).toBe('The quiet grace of old friends.');
+    expect(parsed.stats?.totalSorted).toBe(5);
   });
 });

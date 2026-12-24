@@ -144,7 +144,14 @@ export default function App() {
       </main>
 
       <footer className="mx-auto w-full max-w-6xl px-6 py-6 text-center font-serif text-xs italic text-ink-muted">
-        Inspired by the commonplace notebooks of Robert Greene & Ryan Holiday · Local-first & yours forever
+        Inspired by Robert Greene &amp; Ryan Holiday · Stored locally in this browser —{' '}
+        <button
+          type="button"
+          onClick={() => setSettingsModalOpen(true)}
+          className="underline decoration-border underline-offset-2 transition-colors hover:text-accent"
+        >
+          export or sync across devices
+        </button>
       </footer>
 
       {/* Global overlays & drawers */}

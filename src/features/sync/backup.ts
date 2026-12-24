@@ -105,13 +105,19 @@ export function mergeByUpdatedAt<T extends { id: string; updatedAt: string }>(
 export async function importVaultJson(rawText: string): Promise<{ books: number; cards: number; themes: number }> {
   const parsed = VaultExportSchema.parse(JSON.parse(rawText));
 
-  const [localBooks, localThemes, localCards] = await Promise.all([
+  const [localBooks, localThemes, localCards, localFileKeys] = await Promise.all([
     db.books.toArray(),
     db.themes.toArray(),
     db.cards.toArray(),
+    db.bookFiles.toCollection().primaryKeys(),
   ]);
 
-  const books: Book[] = mergeByUpdatedAt(localBooks, parsed.books);
+  const localFileSet = new Set(localFileKeys);
+  const books: Book[] = mergeByUpdatedAt(localBooks, parsed.books).map((b) => ({
+    ...b,
+    // Never falsely claim a binary PDF/EPUB exists on a new device where only JSON was restored
+    hasLocalFile: localFileSet.has(b.id),
+  }));
   const themes: Theme[] = mergeByUpdatedAt(localThemes, parsed.themes);
   const cards: Card[] = mergeByUpdatedAt(localCards, parsed.cards);
 
