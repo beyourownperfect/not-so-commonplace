@@ -1,4 +1,4 @@
-import { AlignLeft, BookOpen, LayoutGrid, Trash2, Upload, User, X } from 'lucide-react';
+import { AlignLeft, BookOpen, Eye, EyeOff, LayoutGrid, Trash2, Upload, User, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { audioEngine } from '../../audio/engine';
 import { HighlightLedger } from '../../components/HighlightLedger';
@@ -24,10 +24,18 @@ export function LibraryView() {
   const openBacktrack = useAppStore((s) => s.openBacktrack);
   const moveToTrash = useAppStore((s) => s.moveToTrash);
   const deleteBook = useAppStore((s) => s.deleteBook);
+  const toggleBookHidden = useAppStore((s) => s.toggleBookHidden);
 
   const [subView, setSubView] = useState<'books' | 'authors'>('books');
   const [sortMode, setSortMode] = useState<SortMode>('page');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [showHidden, setShowHidden] = useState(true);
+
+  const hiddenCount = useMemo(() => books.filter((b) => b.hidden).length, [books]);
+  const displayedBooks = useMemo(
+    () => (showHidden ? books : books.filter((b) => !b.hidden)),
+    [books, showHidden],
+  );
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -89,7 +97,21 @@ export function LibraryView() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {subView === 'books' && hiddenCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.play('plop');
+                setShowHidden((v) => !v);
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 font-sans text-[11px] text-ink-muted transition-colors hover:border-accent/40 hover:text-ink"
+              title={showHidden ? 'Hide tucked-away books from shelf' : 'Show tucked-away books'}
+            >
+              {showHidden ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+              <span>{hiddenCount} hidden</span>
+            </button>
+          )}
           <div className="flex rounded-full border border-border bg-card p-0.5">
             <button
               type="button"
@@ -180,6 +202,17 @@ export function LibraryView() {
                 </button>
               </div>
 
+              {activeBook && (
+                <button
+                  type="button"
+                  onClick={() => void toggleBookHidden(activeBook.id)}
+                  className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 font-sans text-xs text-ink-soft hover:border-accent/40 hover:text-ink"
+                  title={activeBook.hidden ? 'Bring highlights back everywhere' : 'Hide highlights from Desk, Themes, Shuffle & Graph'}
+                >
+                  {activeBook.hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  {activeBook.hidden ? 'Show' : 'Hide'}
+                </button>
+              )}
               {activeBook?.format === 'epub' && activeBook.hasLocalFile && (
                 <button
                   type="button"
@@ -249,13 +282,15 @@ export function LibraryView() {
         </div>
       ) : subView === 'books' ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {books.map((book) => {
+          {displayedBooks.map((book) => {
             const kept = cards.filter((c) => c.bookId === book.id && c.status === 'kept').length;
             const inbox = cards.filter((c) => c.bookId === book.id && c.status === 'inbox').length;
             return (
               <article
                 key={book.id}
-                className={`group relative flex flex-col justify-between rounded-2xl border border-border p-5 shadow-stack transition-all hover:-translate-y-0.5 hover:border-accent/45 hover:shadow-card-hover stock-${book.coverColor}`}
+                className={`group relative flex flex-col justify-between rounded-2xl border border-border p-5 shadow-stack transition-all hover:-translate-y-0.5 hover:border-accent/45 hover:shadow-card-hover stock-${book.coverColor} ${
+                  book.hidden ? 'opacity-60 hover:opacity-90' : ''
+                }`}
               >
                 <button
                   type="button"
@@ -272,6 +307,11 @@ export function LibraryView() {
                       {book.format}
                       {book.hasLocalFile ? ' · local' : ''}
                     </span>
+                    {book.hidden && (
+                      <span className="inline-flex items-center gap-1 font-sans text-[10px] text-ink-muted">
+                        <EyeOff className="h-3 w-3" /> hidden
+                      </span>
+                    )}
                   </div>
                   <h3 className="mt-3 font-serif text-2xl font-medium leading-snug text-ink">
                     {book.title}
@@ -294,6 +334,17 @@ export function LibraryView() {
                         Read
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => void toggleBookHidden(book.id)}
+                      className={`rounded-full p-1.5 transition-opacity hover:bg-accent-soft hover:text-accent ${
+                        book.hidden ? 'opacity-100 text-accent' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                      }`}
+                      title={book.hidden ? 'Bring highlights back' : 'Quietly hide highlights'}
+                      aria-label={book.hidden ? `Show ${book.title} highlights` : `Hide ${book.title} highlights`}
+                    >
+                      {book.hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

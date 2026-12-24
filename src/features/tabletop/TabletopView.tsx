@@ -142,6 +142,7 @@ function SortableBoardCard({
 
 export function TabletopView() {
   const boards = useAppStore((s) => s.boards);
+  const books = useAppStore((s) => s.books);
   const cards = useAppStore((s) => s.cards);
   const themes = useAppStore((s) => s.themes);
   const activeBoardId = useAppStore((s) => s.activeBoardId);
@@ -163,8 +164,15 @@ export function TabletopView() {
     [boards, activeBoardId],
   );
 
+  const hiddenBookIds = useMemo(
+    () => new Set(books.filter((b) => b.hidden).map((b) => b.id)),
+    [books],
+  );
   const cardMap = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
-  const keptCards = useMemo(() => cards.filter((c) => c.status === 'kept'), [cards]);
+  const keptCards = useMemo(
+    () => cards.filter((c) => c.status === 'kept' && !hiddenBookIds.has(c.bookId)),
+    [cards, hiddenBookIds],
+  );
 
   const boardEntries = useMemo(() => {
     if (!activeBoard) return [];

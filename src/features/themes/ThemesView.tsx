@@ -15,6 +15,7 @@ const PAGE_SIZE = 24;
 
 export function ThemesView() {
   const cards = useAppStore((s) => s.cards);
+  const books = useAppStore((s) => s.books);
   const themes = useAppStore((s) => s.themes);
   const selectedThemeId = useAppStore((s) => s.selectedThemeFilter);
   const setThemeFilter = useAppStore((s) => s.setThemeFilter);
@@ -34,7 +35,15 @@ export function ThemesView() {
   const [newColor, setNewColor] = useState<CardStockColor>('sage');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
-  const keptCards = useMemo(() => cards.filter((c) => c.status === 'kept'), [cards]);
+  const hiddenBookIds = useMemo(
+    () => new Set(books.filter((b) => b.hidden).map((b) => b.id)),
+    [books],
+  );
+
+  const keptCards = useMemo(
+    () => cards.filter((c) => c.status === 'kept' && !hiddenBookIds.has(c.bookId)),
+    [cards, hiddenBookIds],
+  );
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -43,7 +52,7 @@ export function ThemesView() {
   const themeStats = useMemo(() => {
     const map = new Map<string, { count: number; totalTagged: number; colors: CardStockColor[] }>();
     for (const c of cards) {
-      if (c.status === 'trash') continue;
+      if (c.status === 'trash' || hiddenBookIds.has(c.bookId)) continue;
       for (const tid of c.themes) {
         const entry = map.get(tid) ?? { count: 0, totalTagged: 0, colors: [] };
         entry.totalTagged += 1;
@@ -55,7 +64,7 @@ export function ThemesView() {
       }
     }
     return map;
-  }, [cards]);
+  }, [cards, hiddenBookIds]);
 
   const filteredCards = useMemo(() => {
     const q = query.trim().toLowerCase();

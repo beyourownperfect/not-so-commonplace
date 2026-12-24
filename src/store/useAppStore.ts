@@ -131,6 +131,7 @@ interface AppState {
     bookId?: string;
   }) => Promise<Card>;
   deleteBook: (bookId: string) => Promise<void>;
+  toggleBookHidden: (bookId: string) => Promise<void>;
 
   // Tabletop Synthesis Board mutations
   createBoard: (title: string) => Promise<TabletopBoard>;
@@ -558,6 +559,27 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().selectedBookFilter === bookId) set({ selectedBookFilter: null });
     audioEngine.play('trash');
     get().notify('Removed book and its cards from local library.');
+    await get().refresh();
+    autoSync.schedulePush();
+  },
+
+  toggleBookHidden: async (bookId) => {
+    const book = get().books.find((b) => b.id === bookId);
+    if (!book) return;
+    const nextHidden = !book.hidden;
+    await db.books.update(bookId, {
+      hidden: nextHidden,
+      updatedAt: new Date().toISOString(),
+    });
+    if (nextHidden && get().selectedBookFilter === bookId) {
+      set({ selectedBookFilter: null });
+    }
+    audioEngine.play('plop');
+    get().notify(
+      nextHidden
+        ? `Tucked "${book.title}" out of view — bring it back anytime from Library.`
+        : `Brought "${book.title}" back into view.`,
+    );
     await get().refresh();
     autoSync.schedulePush();
   },

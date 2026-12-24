@@ -15,6 +15,7 @@ function quoteSizeClass(length: number): string {
 
 export function ShuffleView() {
   const cards = useAppStore((s) => s.cards);
+  const books = useAppStore((s) => s.books);
   const themes = useAppStore((s) => s.themes);
   const settings = useAppStore((s) => s.settings);
   const openBacktrack = useAppStore((s) => s.openBacktrack);
@@ -26,15 +27,21 @@ export function ShuffleView() {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
 
+  const hiddenBookIds = useMemo(
+    () => new Set(books.filter((b) => b.hidden).map((b) => b.id)),
+    [books],
+  );
+
   const pool = useMemo(
     () =>
       cards.filter((c) => {
         if (c.status !== 'kept') return false;
+        if (hiddenBookIds.has(c.bookId)) return false;
         if (favoritesOnly && !c.favorite) return false;
         if (themeId !== 'all' && !c.themes.includes(themeId)) return false;
         return true;
       }),
-    [cards, themeId, favoritesOnly],
+    [cards, hiddenBookIds, themeId, favoritesOnly],
   );
 
   const drawRandom = (playAudio = true) => {

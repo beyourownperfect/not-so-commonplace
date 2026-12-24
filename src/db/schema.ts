@@ -49,6 +49,7 @@ export const BookSchema = z.object({
   format: BookFormatSchema,
   totalPages: z.number().int().positive().optional(),
   hasLocalFile: z.boolean().default(false),
+  hidden: z.boolean().default(false).optional(),
   coverColor: CardStockColorSchema.default('amber'),
   addedAt: z.string(),
   updatedAt: z.string(),

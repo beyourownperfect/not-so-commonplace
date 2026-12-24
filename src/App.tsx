@@ -45,6 +45,7 @@ export default function App() {
   const activeTab = useAppStore((s) => s.activeTab);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const cards = useAppStore((s) => s.cards);
+  const books = useAppStore((s) => s.books);
   const setImportModalOpen = useAppStore((s) => s.setImportModalOpen);
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen);
   const syncWizardOpen = useAppStore((s) => s.syncWizardOpen);
@@ -68,7 +69,8 @@ export default function App() {
     };
   }, [init]);
 
-  const inboxCount = cards.filter((c) => c.status === 'inbox').length;
+  const hiddenBookIds = new Set(books.filter((b) => b.hidden).map((b) => b.id));
+  const inboxCount = cards.filter((c) => c.status === 'inbox' && !hiddenBookIds.has(c.bookId)).length;
   const trashCount = cards.filter((c) => c.status === 'trash').length;
 
   const syncDotClass =

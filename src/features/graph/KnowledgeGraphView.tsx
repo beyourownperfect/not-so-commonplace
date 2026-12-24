@@ -41,7 +41,8 @@ export function KnowledgeGraphView() {
   const isDark = settings.themeMode === 'dark';
 
   const rawGraph = useMemo(() => {
-    const kept = cards.filter((c) => c.status === 'kept');
+    const hiddenBookIds = new Set(books.filter((b) => b.hidden).map((b) => b.id));
+    const kept = cards.filter((c) => c.status === 'kept' && !hiddenBookIds.has(c.bookId));
     const nodes: GraphNode[] = [];
     const links: GraphLink[] = [];
     const nodeIds = new Set<string>();

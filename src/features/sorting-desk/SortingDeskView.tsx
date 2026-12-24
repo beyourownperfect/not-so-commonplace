@@ -40,6 +40,7 @@ const KIND_ICON: Record<CardKind, ReactNode> = {
 
 export function SortingDeskView() {
   const cards = useAppStore((s) => s.cards);
+  const books = useAppStore((s) => s.books);
   const themes = useAppStore((s) => s.themes);
   const stats = useAppStore((s) => s.stats);
   const settings = useAppStore((s) => s.settings);
@@ -54,9 +55,14 @@ export function SortingDeskView() {
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const hiddenBookIds = useMemo(
+    () => new Set(books.filter((b) => b.hidden).map((b) => b.id)),
+    [books],
+  );
+
   // Sort inbox strictly sequentially from Page 1 -> end of each book!
   const allInbox = useMemo(() => {
-    const raw = cards.filter((c) => c.status === 'inbox');
+    const raw = cards.filter((c) => c.status === 'inbox' && !hiddenBookIds.has(c.bookId));
     return [...raw].sort((a, b) => {
       if (a.bookId !== b.bookId) return a.bookTitle.localeCompare(b.bookTitle);
       const pa = a.locator.page ?? Number.MAX_SAFE_INTEGER;
@@ -70,7 +76,7 @@ export function SortingDeskView() {
       if (pra !== prb) return pra - prb;
       return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
     });
-  }, [cards]);
+  }, [cards, hiddenBookIds]);
 
   const inboxBooks = useMemo(() => {
     const map = new Map<string, { id: string; title: string; count: number }>();
