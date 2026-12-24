@@ -52,7 +52,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col">
       {/* Calm, minimalist top study bar */}
       <header className="sticky top-0 z-30 border-b border-border bg-paper/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3 sm:px-6 lg:flex-nowrap">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3 sm:px-6 lg:flex-nowrap">
           <button
             type="button"
             onClick={() => setActiveTab('desk')}
@@ -61,12 +61,9 @@ export default function App() {
             <span className="hand-underline whitespace-nowrap font-hand text-[28px] font-semibold tracking-wide text-ink sm:text-3xl">
               Not So Commonplace
             </span>
-            <span className="hidden whitespace-nowrap font-serif text-sm italic text-ink-muted xl:inline">
-              a quiet index of thoughts
-            </span>
           </button>
 
-          <nav className="order-3 flex w-full items-center justify-center gap-0.5 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:pb-0">
+          <nav className="order-3 flex w-full items-center justify-center gap-1 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:overflow-visible lg:pb-0">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               const badge =
