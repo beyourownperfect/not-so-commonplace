@@ -1,6 +1,7 @@
-import { Plus, Search, Star, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { AlignLeft, LayoutGrid, Plus, Search, Star, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { audioEngine } from '../../audio/engine';
+import { HighlightLedger } from '../../components/HighlightLedger';
 import { IndexCard } from '../../components/IndexCard';
 import {
   CARD_KIND_META,
@@ -10,15 +11,19 @@ import {
 } from '../../db/schema';
 import { useAppStore } from '../../store/useAppStore';
 
+const PAGE_SIZE = 24;
+
 export function ThemesView() {
   const cards = useAppStore((s) => s.cards);
   const themes = useAppStore((s) => s.themes);
   const selectedThemeId = useAppStore((s) => s.selectedThemeFilter);
   const setThemeFilter = useAppStore((s) => s.setThemeFilter);
   const addTheme = useAppStore((s) => s.addTheme);
+  const deleteTheme = useAppStore((s) => s.deleteTheme);
   const openBacktrack = useAppStore((s) => s.openBacktrack);
   const moveToTrash = useAppStore((s) => s.moveToTrash);
   const settings = useAppStore((s) => s.settings);
+  const updateSettings = useAppStore((s) => s.updateSettings);
 
   const [query, setQuery] = useState('');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
@@ -26,21 +31,30 @@ export function ThemesView() {
   const [addingTheme, setAddingTheme] = useState(false);
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState<CardStockColor>('sage');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const keptCards = useMemo(() => cards.filter((c) => c.status === 'kept'), [cards]);
 
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [selectedThemeId, onlyFavorites, kindFilter, query]);
+
   const themeStats = useMemo(() => {
-    const map = new Map<string, { count: number; colors: CardStockColor[] }>();
-    for (const c of keptCards) {
+    const map = new Map<string, { count: number; totalTagged: number; colors: CardStockColor[] }>();
+    for (const c of cards) {
+      if (c.status === 'trash') continue;
       for (const tid of c.themes) {
-        const entry = map.get(tid) ?? { count: 0, colors: [] };
-        entry.count += 1;
-        entry.colors.push(c.stockColor);
+        const entry = map.get(tid) ?? { count: 0, totalTagged: 0, colors: [] };
+        entry.totalTagged += 1;
+        if (c.status === 'kept') {
+          entry.count += 1;
+          entry.colors.push(c.stockColor);
+        }
         map.set(tid, entry);
       }
     }
     return map;
-  }, [keptCards]);
+  }, [cards]);
 
   const filteredCards = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -56,6 +70,9 @@ export function ThemesView() {
     });
   }, [keptCards, selectedThemeId, onlyFavorites, kindFilter, query]);
 
+  const shownCards = filteredCards.slice(0, visibleCount);
+  const remaining = Math.max(0, filteredCards.length - shownCards.length);
+
   const handleCreateTheme = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
@@ -64,13 +81,24 @@ export function ThemesView() {
     setAddingTheme(false);
   };
 
+  const handleDeleteTheme = (themeId: string, themeName: string) => {
+    const tagged = themeStats.get(themeId)?.totalTagged ?? 0;
+    const msg =
+      tagged > 0
+        ? `Delete theme "${themeName}"?\n\nIt will be untagged from ${tagged} highlight${tagged === 1 ? '' : 's'} across your Desk, Library, Graph, and Shuffle views.\nYour quotes themselves will NOT be deleted.`
+        : `Delete empty theme "${themeName}"?`;
+    if (window.confirm(msg)) {
+      void deleteTheme(themeId);
+    }
+  };
+
   return (
     <section className="space-y-8 py-2">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="font-hand text-4xl text-ink">Theme Boxes</h2>
           <p className="font-serif text-[16px] text-ink-soft">
-            Color-coded stacks inspired by Robert Greene. Tiny dots reveal how diverse each theme is.
+            Color-coded stacks inspired by Robert Greene. Hover any box to remove it cleanly.
           </p>
         </div>
         <button
@@ -119,49 +147,67 @@ export function ThemesView() {
       {/* Index card box grid */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {themes.map((t) => {
-          const stat = themeStats.get(t.id) ?? { count: 0, colors: [] };
+          const stat = themeStats.get(t.id) ?? { count: 0, totalTagged: 0, colors: [] };
           const active = selectedThemeId === t.id;
           return (
-            <button
+            <div
               key={t.id}
-              type="button"
-              onClick={() => {
-                audioEngine.play('plop');
-                setThemeFilter(active ? null : t.id);
-              }}
-              className={`group rounded-xl border p-3.5 text-left transition-all stock-${t.stockColor} ${
+              className={`group relative rounded-xl border p-3.5 text-left transition-all stock-${t.stockColor} ${
                 active
                   ? 'border-accent ring-2 ring-accent/25 shadow-card-hover -translate-y-0.5'
                   : 'border-border shadow-stack hover:-translate-y-0.5 hover:border-accent/40'
               }`}
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="truncate font-hand text-[24px] leading-tight text-ink">
-                  {t.name}
-                </span>
-                <span className="font-sans text-[11px] text-ink-muted">{stat.count}</span>
-              </div>
-              {/* Robert Greene color-mix spectrum dots */}
-              <div className="mt-2.5 flex min-h-[10px] items-center gap-1">
-                {stat.colors.slice(0, 7).map((col, idx) => (
-                  <span
-                    key={idx}
-                    style={{
-                      backgroundColor:
-                        settings.themeMode === 'dark'
-                          ? STOCK_COLOR_META[col].darkSwatch
-                          : STOCK_COLOR_META[col].swatch,
-                    }}
-                    className="h-2 w-2 rounded-full border border-black/10"
-                  />
-                ))}
-              </div>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.play('plop');
+                  setThemeFilter(active ? null : t.id);
+                }}
+                className="block w-full text-left"
+              >
+                <div className="flex items-baseline justify-between gap-2 pr-4">
+                  <span className="truncate font-hand text-[24px] leading-tight text-ink">
+                    {t.name}
+                  </span>
+                  <span className="font-sans text-[11px] text-ink-muted">{stat.count}</span>
+                </div>
+                <div className="mt-2.5 flex min-h-[10px] items-center gap-1">
+                  {stat.colors.slice(0, 7).map((col, idx) => (
+                    <span
+                      key={idx}
+                      style={{
+                        backgroundColor:
+                          settings.themeMode === 'dark'
+                            ? STOCK_COLOR_META[col].darkSwatch
+                            : STOCK_COLOR_META[col].swatch,
+                      }}
+                      className="h-2 w-2 rounded-full border border-black/10"
+                    />
+                  ))}
+                </div>
+              </button>
+
+              {/* Delete any theme cleanly (starter or custom) */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDeleteTheme(t.id, t.name);
+                }}
+                className={`absolute right-1.5 top-1.5 rounded-full p-1 text-ink-muted transition-all hover:bg-rose-500/15 hover:text-rose-700 dark:hover:text-rose-400 ${
+                  active ? 'opacity-80 hover:opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                }`}
+                title={`Delete "${t.name}" theme`}
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </div>
           );
         })}
       </div>
 
-      {/* Calm search & filter row */}
+      {/* Calm search, filter & view-density row */}
       <div className="flex flex-wrap items-center gap-2.5 border-y border-border py-3">
         <div className="relative min-w-[200px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
@@ -202,6 +248,36 @@ export function ThemesView() {
           ))}
         </select>
 
+        {/* Cards vs Calm Reading Ledger toggle */}
+        <div className="flex rounded-full border border-border bg-card p-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.play('plop');
+              updateSettings({ cardViewMode: 'cards' });
+            }}
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-sans text-[11px] transition-colors ${
+              settings.cardViewMode === 'cards' ? 'bg-accent text-paper' : 'text-ink-soft hover:text-ink'
+            }`}
+            title="4×6 Index Cards view"
+          >
+            <LayoutGrid className="h-3 w-3" /> Cards
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.play('plop');
+              updateSettings({ cardViewMode: 'ledger' });
+            }}
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-sans text-[11px] transition-colors ${
+              settings.cardViewMode === 'ledger' ? 'bg-accent text-paper' : 'text-ink-soft hover:text-ink'
+            }`}
+            title="Calm Reading List view (best for many highlights)"
+          >
+            <AlignLeft className="h-3 w-3" /> List
+          </button>
+        </div>
+
         {selectedThemeId && (
           <button
             type="button"
@@ -214,14 +290,33 @@ export function ThemesView() {
         )}
       </div>
 
-      {/* Ruled index card wall */}
+      {/* Results summary when many highlights exist */}
+      {filteredCards.length > 0 && (
+        <p className="font-sans text-[11px] text-ink-muted">
+          Showing {shownCards.length} of {filteredCards.length} highlight
+          {filteredCards.length === 1 ? '' : 's'}
+          {filteredCards.length > 16 && settings.cardViewMode === 'cards'
+            ? ' · Tip: switch to List view for effortless scrolling.'
+            : ''}
+        </p>
+      )}
+
+      {/* Ruled index card wall OR airy calm reading ledger */}
       {filteredCards.length === 0 ? (
         <p className="py-16 text-center font-hand text-2xl text-ink-muted">
           No index cards match this filter yet.
         </p>
+      ) : settings.cardViewMode === 'ledger' ? (
+        <HighlightLedger
+          cards={shownCards}
+          themes={themes}
+          onOpenSource={(c) => openBacktrack(c.id)}
+          onThemeClick={(tid) => setThemeFilter(tid)}
+          onDelete={(c) => void moveToTrash(c.id)}
+        />
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {filteredCards.map((card) => (
+          {shownCards.map((card) => (
             <IndexCard
               key={card.id}
               card={card}
@@ -232,6 +327,31 @@ export function ThemesView() {
               onDelete={(c) => void moveToTrash(c.id)}
             />
           ))}
+        </div>
+      )}
+
+      {remaining > 0 && (
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.play('plop');
+              setVisibleCount((v) => v + PAGE_SIZE);
+            }}
+            className="rounded-full border border-border bg-card px-5 py-2 font-sans text-xs text-ink-soft hover:border-accent/50 hover:text-ink"
+          >
+            Show {Math.min(PAGE_SIZE, remaining)} more ({remaining} left)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.play('plop');
+              setVisibleCount(filteredCards.length);
+            }}
+            className="font-sans text-xs text-ink-muted hover:text-accent"
+          >
+            Show all
+          </button>
         </div>
       )}
     </section>

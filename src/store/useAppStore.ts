@@ -86,7 +86,8 @@ interface AppState {
 
   // Mutations
   addTheme: (name: string, stockColor?: CardStockColor, description?: string) => Promise<Theme>;
-  deleteTheme: (id: string) => Promise<void>;
+  deleteTheme: (id: string) => Promise<{ themeName: string; untaggedCount: number }>;
+  skipInboxCard: (id: string) => Promise<void>;
   updateCard: (id: string, patch: Partial<Card>) => Promise<void>;
   keepCard: (id: string, patch?: Partial<Card>) => Promise<boolean>; // returns true if milestone hit
   toggleFavorite: (id: string) => Promise<void>;
@@ -246,10 +247,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   deleteTheme: async (id) => {
+    const target = get().themes.find((t) => t.id === id);
+    const themeName = target?.name ?? 'Theme';
     const now = new Date().toISOString();
+    let untaggedCount = 0;
+
     await db.transaction('rw', [db.themes, db.cards], async () => {
       await db.themes.delete(id);
       const affected = await db.cards.where('themes').equals(id).toArray();
+      untaggedCount = affected.length;
       for (const c of affected) {
         await db.cards.update(c.id, {
           themes: c.themes.filter((t) => t !== id),
@@ -259,6 +265,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     if (get().selectedThemeFilter === id) set({ selectedThemeFilter: null });
     audioEngine.play('trash');
+    get().notify(
+      untaggedCount > 0
+        ? `Deleted "${themeName}" and untagged ${untaggedCount} card${untaggedCount === 1 ? '' : 's'} (quotes kept safe).`
+        : `Deleted "${themeName}".`,
+    );
+    await get().refresh();
+    return { themeName, untaggedCount };
+  },
+
+  skipInboxCard: async (id) => {
+    // Move card to the back of the inbox stack by bumping its createdAt older than the oldest inbox card
+    const inbox = get().cards.filter((c) => c.status === 'inbox');
+    if (inbox.length <= 1) return;
+    const oldest = inbox[inbox.length - 1];
+    const olderTs = new Date(new Date(oldest.createdAt).getTime() - 1000).toISOString();
+    await db.cards.update(id, { createdAt: olderTs, updatedAt: new Date().toISOString() });
+    audioEngine.play('flip');
     await get().refresh();
   },
 

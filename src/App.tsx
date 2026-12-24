@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
+import { audioEngine } from './audio/engine';
 import { AudioControls } from './components/AudioControls';
 import { SourceBacktracker } from './components/SourceBacktracker';
 import { ToastStack } from './components/ToastStack';
@@ -43,6 +44,13 @@ export default function App() {
 
   useEffect(() => {
     void init();
+    const unlock = () => audioEngine.unlock();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
   }, [init]);
 
   const inboxCount = cards.filter((c) => c.status === 'inbox').length;

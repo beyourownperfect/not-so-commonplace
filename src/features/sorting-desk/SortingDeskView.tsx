@@ -6,6 +6,7 @@ import {
   Lightbulb,
   Plus,
   Quote,
+  SkipForward,
   Sparkles,
   Star,
   Trash2,
@@ -35,14 +36,33 @@ export function SortingDeskView() {
   const stats = useAppStore((s) => s.stats);
   const settings = useAppStore((s) => s.settings);
   const keepCard = useAppStore((s) => s.keepCard);
+  const skipInboxCard = useAppStore((s) => s.skipInboxCard);
   const moveToTrash = useAppStore((s) => s.moveToTrash);
   const addTheme = useAppStore((s) => s.addTheme);
   const notify = useAppStore((s) => s.notify);
   const setImportModalOpen = useAppStore((s) => s.setImportModalOpen);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
 
-  const inbox = useMemo(() => cards.filter((c) => c.status === 'inbox'), [cards]);
-  const current = inbox[0] ?? null;
+  const [inboxBookFilter, setInboxBookFilter] = useState<string>('all');
+  const allInbox = useMemo(() => cards.filter((c) => c.status === 'inbox'), [cards]);
+  const inboxBooks = useMemo(() => {
+    const map = new Map<string, { id: string; title: string; count: number }>();
+    for (const c of allInbox) {
+      const e = map.get(c.bookId) ?? { id: c.bookId, title: c.bookTitle, count: 0 };
+      e.count += 1;
+      map.set(c.bookId, e);
+    }
+    return Array.from(map.values());
+  }, [allInbox]);
+
+  const inbox = useMemo(
+    () =>
+      inboxBookFilter === 'all'
+        ? allInbox
+        : allInbox.filter((c) => c.bookId === inboxBookFilter),
+    [allInbox, inboxBookFilter],
+  );
+  const current = inbox[0] ?? allInbox[0] ?? null;
 
   const [kind, setKind] = useState<CardKind>('quote');
   const [stockColor, setStockColor] = useState<CardStockColor>('cream');
@@ -57,11 +77,23 @@ export function SortingDeskView() {
     if (!current) return;
     setKind(current.kind);
     setStockColor(current.stockColor);
-    setSelectedThemes(current.themes);
+    setSelectedThemes(current.themes.filter((id) => themes.some((t) => t.id === id)));
     setReflection(current.reflection);
     setTextDraft(current.text);
     setFavorite(current.favorite);
   }, [current?.id]);
+
+  // Drop deleted theme IDs cleanly if user deletes a theme
+  useEffect(() => {
+    const valid = new Set(themes.map((t) => t.id));
+    setSelectedThemes((prev) => prev.filter((id) => valid.has(id)));
+  }, [themes]);
+
+  useEffect(() => {
+    if (inboxBookFilter !== 'all' && !allInbox.some((c) => c.bookId === inboxBookFilter)) {
+      setInboxBookFilter('all');
+    }
+  }, [allInbox, inboxBookFilter]);
 
   const handleKeep = useCallback(async () => {
     if (!current) return;
@@ -194,6 +226,49 @@ export function SortingDeskView() {
           </span>
         </div>
       </div>
+
+      {/* Book filter pills when highlights from multiple books are waiting */}
+      {inboxBooks.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setInboxBookFilter('all')}
+            className={`rounded-full border px-3 py-1 font-sans text-[11px] transition-colors ${
+              inboxBookFilter === 'all'
+                ? 'border-accent bg-accent text-paper'
+                : 'border-border bg-card text-ink-soft hover:border-accent/40'
+            }`}
+          >
+            All books ({allInbox.length})
+          </button>
+          {inboxBooks.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => setInboxBookFilter(b.id)}
+              className={`max-w-[220px] truncate rounded-full border px-3 py-1 font-sans text-[11px] transition-colors ${
+                inboxBookFilter === b.id
+                  ? 'border-accent bg-accent text-paper'
+                  : 'border-border bg-card text-ink-soft hover:border-accent/40'
+              }`}
+            >
+              {b.title} ({b.count})
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Calm thin progress bar */}
+      {allInbox.length > 1 && (
+        <div className="h-1 w-full overflow-hidden rounded-full bg-border/60">
+          <div
+            className="h-full rounded-full bg-accent/80 transition-all duration-500"
+            style={{
+              width: `${Math.min(100, Math.round((stats.totalSorted / Math.max(1, stats.totalSorted + allInbox.length)) * 100))}%`,
+            }}
+          />
+        </div>
+      )}
 
       {/* Main tactile 4x6 card */}
       <AnimatePresence mode="wait">
@@ -372,6 +447,16 @@ export function SortingDeskView() {
               </div>
 
               <div className="flex items-center gap-2">
+                {inbox.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => void skipInboxCard(current.id)}
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-paper/70 px-3 py-2 font-sans text-xs text-ink-muted transition-colors hover:border-accent/40 hover:text-ink"
+                    title="Tuck to back of stack for later"
+                  >
+                    <SkipForward className="h-3.5 w-3.5" /> Skip
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleTrash()}

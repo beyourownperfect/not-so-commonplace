@@ -98,6 +98,7 @@ export const VaultExportSchema = z.object({
 export type VaultExport = z.infer<typeof VaultExportSchema>;
 
 export type SoundPack = 'cozy' | 'wood' | 'silent';
+export type CardViewMode = 'cards' | 'ledger';
 
 export interface GitHubSyncConfig {
   enabled: boolean;
@@ -116,6 +117,7 @@ export interface AppSettings {
   birdsVolume: number;
   sfxVolume: number;
   showRuledLines: boolean;
+  cardViewMode: CardViewMode;
   incubationDays: number;
   githubSync: GitHubSyncConfig;
 }
@@ -124,9 +126,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   themeMode: 'light',
   soundPack: 'cozy',
   birdsEnabled: false,
-  birdsVolume: 0.28,
-  sfxVolume: 0.55,
+  birdsVolume: 0.5,
+  sfxVolume: 0.7,
   showRuledLines: true,
+  cardViewMode: 'cards',
   incubationDays: 7,
   githubSync: {
     enabled: false,

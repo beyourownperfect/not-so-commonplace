@@ -41,6 +41,12 @@ export function ShuffleView() {
   };
 
   useEffect(() => {
+    if (themeId !== 'all' && !themes.some((t) => t.id === themeId)) {
+      setThemeId('all');
+    }
+  }, [themes, themeId]);
+
+  useEffect(() => {
     if (!currentId || !pool.some((c) => c.id === currentId)) {
       drawRandom(false);
     }

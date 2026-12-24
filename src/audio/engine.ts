@@ -4,30 +4,69 @@ export type SfxEvent = 'chink' | 'plop' | 'oink' | 'flip' | 'keep' | 'trash' | '
 
 /**
  * Dual-layer zero-dependency Web Audio API engine:
- * 1. Ambient layer: gentle forest breeze + slow, serene randomized birdsong.
+ * 1. Ambient layer: gentle warm breeze + slow, expressive randomized birdsong.
  * 2. Tactile SFX layer: Cozy Game (chink, plop, playful oink, chimes) or Wooden Desk.
+ *
+ * Routed through a soft DynamicsCompressorNode so sounds are clearly audible on laptop
+ * speakers while staying warm, rounded, and never harsh or clipping.
  */
 class AudioEngine {
   private ctx: AudioContext | null = null;
+  private bus: GainNode | null = null;
   private birdsGain: GainNode | null = null;
   private breezeSource: AudioBufferSourceNode | null = null;
   private birdTimer: number | null = null;
   private birdsRunning = false;
+  private birdsGen = 0;
   private soundPack: SoundPack = 'cozy';
-  private sfxVolume = 0.55;
-  private birdsVolume = 0.28;
+  private sfxVolume = 0.7;
+  private birdsVolume = 0.5;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+
+      const compressor = this.ctx.createDynamicsCompressor();
+      compressor.threshold.value = -18;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.005;
+      compressor.release.value = 0.12;
+      compressor.connect(this.ctx.destination);
+
+      const masterBus = this.ctx.createGain();
+      masterBus.gain.value = 1.0;
+      masterBus.connect(compressor);
+      this.bus = masterBus;
     }
     return this.ctx;
+  }
+
+  private withReadyContext(fn: (ctx: AudioContext, bus: AudioNode) => void): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.bus) return;
+    const bus = this.bus;
+
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        if (ctx.state === 'running') fn(ctx, bus);
+      });
+    } else {
+      fn(ctx, bus);
+    }
+  }
+
+  /** Warm up AudioContext on first user gesture so SFX never miss the first click. */
+  public unlock(): void {
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume();
+    }
   }
 
   public configure(opts: {
@@ -40,8 +79,16 @@ class AudioEngine {
     this.sfxVolume = opts.sfxVolume;
     this.birdsVolume = opts.birdsVolume;
 
-    if (this.birdsGain && this.ctx) {
-      this.birdsGain.gain.setTargetAtTime(opts.birdsEnabled ? this.birdsVolume : 0, this.ctx.currentTime, 0.25);
+    if (this.birdsGain && this.ctx && this.ctx.state === 'running') {
+      try {
+        this.birdsGain.gain.setTargetAtTime(
+          opts.birdsEnabled ? Math.max(0.02, this.birdsVolume * 0.95) : 0.0001,
+          this.ctx.currentTime,
+          0.18,
+        );
+      } catch {
+        // ignore
+      }
     }
 
     if (opts.birdsEnabled) {
@@ -53,105 +100,123 @@ class AudioEngine {
 
   public startBirds(): void {
     if (this.birdsRunning) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-
     this.birdsRunning = true;
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0.0001, ctx.currentTime);
-    master.gain.exponentialRampToValueAtTime(Math.max(0.001, this.birdsVolume), ctx.currentTime + 1.8);
-    master.connect(ctx.destination);
-    this.birdsGain = master;
+    const gen = ++this.birdsGen;
 
-    // Gentle filtered pink-noise breeze
-    const bufLen = ctx.sampleRate * 4;
-    const noiseBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-    const data = noiseBuf.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < bufLen; i++) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.997 * b0 + white * 0.029;
-      b1 = 0.985 * b1 + white * 0.032;
-      b2 = 0.950 * b2 + white * 0.048;
-      data[i] = (b0 + b1 + b2 + white * 0.015) * 0.35;
-    }
+    this.withReadyContext((ctx, bus) => {
+      if (!this.birdsRunning || gen !== this.birdsGen) return;
 
-    const breeze = ctx.createBufferSource();
-    breeze.buffer = noiseBuf;
-    breeze.loop = true;
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(0.0001, ctx.currentTime);
+      master.gain.linearRampToValueAtTime(
+        Math.max(0.05, this.birdsVolume * 0.95),
+        ctx.currentTime + 0.7,
+      );
+      master.connect(bus);
+      this.birdsGain = master;
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 520;
-    filter.Q.value = 0.45;
+      // Warm filtered pink-noise breeze
+      const bufLen = ctx.sampleRate * 4;
+      const noiseBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      let b0 = 0;
+      let b1 = 0;
+      let b2 = 0;
+      for (let i = 0; i < bufLen; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.95 * b2 + white * 0.048;
+        data[i] = (b0 + b1 + b2 + white * 0.015) * 0.5;
+      }
 
-    const breezeGain = ctx.createGain();
-    breezeGain.gain.value = 0.14;
+      const breeze = ctx.createBufferSource();
+      breeze.buffer = noiseBuf;
+      breeze.loop = true;
 
-    breeze.connect(filter);
-    filter.connect(breezeGain);
-    breezeGain.connect(master);
-    breeze.start();
-    this.breezeSource = breeze;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 540;
+      filter.Q.value = 0.45;
 
-    // Slow, spaced-out birdsong phrases
-    const scheduleNext = () => {
-      if (!this.birdsRunning || !this.ctx || !this.birdsGain) return;
-      this.playBirdPhrase(this.ctx, this.birdsGain);
-      const delay = 2600 + Math.random() * 4800;
-      this.birdTimer = window.setTimeout(scheduleNext, delay);
-    };
-    this.birdTimer = window.setTimeout(scheduleNext, 600);
+      const breezeGain = ctx.createGain();
+      breezeGain.gain.value = 0.22;
+
+      breeze.connect(filter);
+      filter.connect(breezeGain);
+      breezeGain.connect(master);
+      breeze.start();
+      this.breezeSource = breeze;
+
+      // Gentle slow birdsong phrases — first call plays right away so user knows it's working!
+      const scheduleNext = (delayMs: number) => {
+        this.birdTimer = window.setTimeout(() => {
+          if (!this.birdsRunning || gen !== this.birdsGen || !this.ctx || !this.birdsGain) return;
+          if (this.ctx.state === 'running') {
+            this.playBirdPhrase(this.ctx, this.birdsGain);
+          }
+          scheduleNext(2400 + Math.random() * 3800);
+        }, delayMs);
+      };
+      scheduleNext(140);
+    });
   }
 
   public stopBirds(): void {
     this.birdsRunning = false;
+    this.birdsGen += 1;
     if (this.birdTimer !== null) {
       window.clearTimeout(this.birdTimer);
       this.birdTimer = null;
     }
-    if (this.birdsGain && this.ctx) {
+
+    const oldGain = this.birdsGain;
+    const oldBreeze = this.breezeSource;
+    this.birdsGain = null;
+    this.breezeSource = null;
+
+    if (oldGain && this.ctx) {
       try {
-        this.birdsGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.25);
+        oldGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.12);
       } catch {
-        // ignore closed context
+        // ignore
       }
     }
-    if (this.breezeSource) {
-      const old = this.breezeSource;
-      this.breezeSource = null;
+
+    if (oldBreeze) {
       window.setTimeout(() => {
         try {
-          old.stop();
-          old.disconnect();
+          oldBreeze.stop();
+          oldBreeze.disconnect();
+          oldGain?.disconnect();
         } catch {
           // ignore
         }
-      }, 650);
+      }, 450);
     }
   }
 
   private playBirdPhrase(ctx: AudioContext, dest: AudioNode): void {
     const now = ctx.currentTime;
     const pan = ctx.createStereoPanner();
-    pan.pan.value = (Math.random() * 2 - 1) * 0.65;
+    pan.pan.value = (Math.random() * 2 - 1) * 0.6;
     pan.connect(dest);
 
     const style = Math.floor(Math.random() * 3);
     if (style === 0) {
-      // Soft two-note sparrow call
-      this.chirp(ctx, pan, now, 2250 + Math.random() * 350, 2950 + Math.random() * 350, 0.14, 0.08);
-      this.chirp(ctx, pan, now + 0.22, 2400 + Math.random() * 300, 1950 + Math.random() * 250, 0.18, 0.07);
+      // Clear two-note songbird call
+      this.chirp(ctx, pan, now, 2150 + Math.random() * 300, 3050 + Math.random() * 300, 0.16, 0.28);
+      this.chirp(ctx, pan, now + 0.24, 2480 + Math.random() * 260, 1920 + Math.random() * 220, 0.2, 0.24);
     } else if (style === 1) {
-      // Gentle warbler trill (3 soft notes)
-      const base = 1800 + Math.random() * 400;
+      // Gentle rising warbler trill
+      const base = 1780 + Math.random() * 340;
       for (let i = 0; i < 3; i++) {
-        this.chirp(ctx, pan, now + i * 0.13, base + i * 190, base + i * 240 + 260, 0.11, 0.055);
+        this.chirp(ctx, pan, now + i * 0.14, base + i * 210, base + i * 260 + 280, 0.12, 0.22);
       }
     } else {
-      // Distant mourning-dove coo
-      this.chirp(ctx, pan, now, 620 + Math.random() * 50, 560 + Math.random() * 40, 0.42, 0.065);
-      this.chirp(ctx, pan, now + 0.52, 590, 520, 0.55, 0.055);
+      // Distant warm mourning-dove coo
+      this.chirp(ctx, pan, now, 620 + Math.random() * 40, 560 + Math.random() * 30, 0.44, 0.28);
+      this.chirp(ctx, pan, now + 0.56, 595, 515, 0.58, 0.24);
     }
   }
 
@@ -171,7 +236,7 @@ class AudioEngine {
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, start);
-    g.gain.linearRampToValueAtTime(peak, start + duration * 0.28);
+    g.gain.linearRampToValueAtTime(peak, start + duration * 0.24);
     g.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
     osc.connect(g);
@@ -182,117 +247,124 @@ class AudioEngine {
 
   public play(event: SfxEvent): void {
     if (this.soundPack === 'silent' || this.sfxVolume <= 0.01) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-
-    const now = ctx.currentTime;
-    const vol = this.sfxVolume * 0.35;
-
-    if (this.soundPack === 'wood') {
-      this.playWood(ctx, event, now, vol);
-    } else {
-      this.playCozy(ctx, event, now, vol);
-    }
+    this.withReadyContext((ctx, bus) => {
+      const now = ctx.currentTime;
+      const vol = Math.min(0.95, this.sfxVolume * 0.72);
+      if (this.soundPack === 'wood') {
+        this.playWood(ctx, bus, event, now, vol);
+      } else {
+        this.playCozy(ctx, bus, event, now, vol);
+      }
+    });
   }
 
-  private playCozy(ctx: AudioContext, event: SfxEvent, now: number, vol: number): void {
+  private playCozy(
+    ctx: AudioContext,
+    bus: AudioNode,
+    event: SfxEvent,
+    now: number,
+    vol: number,
+  ): void {
     switch (event) {
       case 'chink':
       case 'favorite': {
-        // Sparkling dopamine coin / bell chink
-        this.tone(ctx, now, 1174.66, 1174.66, 0.16, vol * 0.55, 'sine');
-        this.tone(ctx, now + 0.055, 1760, 1760, 0.28, vol * 0.5, 'triangle');
+        // Crisp joyful coin/bell chink!
+        this.tone(ctx, bus, now, 1174.66, 1174.66, 0.16, vol * 0.42, 'sine');
+        this.tone(ctx, bus, now + 0.055, 1760, 1760, 0.3, vol * 0.38, 'triangle');
         break;
       }
       case 'keep': {
-        // Satisfying soft thump + bright chink!
-        this.tone(ctx, now, 220, 120, 0.09, vol * 0.65, 'sine');
-        this.tone(ctx, now + 0.04, 880, 1318.5, 0.18, vol * 0.45, 'triangle');
+        // Satisfying tactile thump + sparkling chink!
+        this.tone(ctx, bus, now, 210, 110, 0.095, vol * 0.55, 'sine');
+        this.tone(ctx, bus, now + 0.04, 880, 1318.5, 0.2, vol * 0.38, 'triangle');
         break;
       }
       case 'plop': {
-        // Bubbly playful pop
-        this.tone(ctx, now, 320, 610, 0.085, vol * 0.5, 'sine');
+        // Playful cozy water-drop plop
+        this.tone(ctx, bus, now, 310, 660, 0.09, vol * 0.38, 'sine');
         break;
       }
       case 'oink': {
-        // Playful cozy double-oink (warm pitch-bent nasal pulse)
+        // Unmistakable cute playful double-oink!
         const playSnort = (t: number, f1: number, f2: number, d: number) => {
           const osc = ctx.createOscillator();
           osc.type = 'sawtooth';
           osc.frequency.setValueAtTime(f1, t);
-          osc.frequency.exponentialRampToValueAtTime(f2, t + d * 0.6);
-          osc.frequency.exponentialRampToValueAtTime(f1 * 0.9, t + d);
+          osc.frequency.exponentialRampToValueAtTime(f2, t + d * 0.58);
+          osc.frequency.exponentialRampToValueAtTime(f1 * 0.88, t + d);
 
           const bp = ctx.createBiquadFilter();
           bp.type = 'bandpass';
-          bp.frequency.setValueAtTime(580, t);
-          bp.frequency.linearRampToValueAtTime(920, t + d * 0.5);
-          bp.Q.value = 3.2;
+          bp.frequency.setValueAtTime(620, t);
+          bp.frequency.linearRampToValueAtTime(1020, t + d * 0.5);
+          bp.Q.value = 3.0;
 
           const g = ctx.createGain();
           g.gain.setValueAtTime(0.0001, t);
-          g.gain.linearRampToValueAtTime(vol * 0.72, t + 0.022);
+          g.gain.linearRampToValueAtTime(vol * 0.72, t + 0.02);
           g.gain.exponentialRampToValueAtTime(0.0001, t + d);
 
           osc.connect(bp);
           bp.connect(g);
-          g.connect(ctx.destination);
+          g.connect(bus);
           osc.start(t);
-          osc.stop(t + d + 0.02);
+          osc.stop(t + d + 0.03);
         };
-        playSnort(now, 195, 290, 0.11);
-        playSnort(now + 0.135, 215, 315, 0.13);
+        playSnort(now, 185, 305, 0.12);
+        playSnort(now + 0.145, 205, 330, 0.14);
         break;
       }
       case 'flip': {
-        this.paperRustle(ctx, now, 0.12, vol * 0.45);
+        this.paperRustle(ctx, bus, now, 0.14, vol * 0.42);
         break;
       }
       case 'trash': {
-        this.tone(ctx, now, 340, 175, 0.14, vol * 0.42, 'sine');
+        this.tone(ctx, bus, now, 340, 165, 0.16, vol * 0.38, 'sine');
         break;
       }
       case 'celebrate': {
-        // Warm joyful pentatonic arpeggio
         const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
         notes.forEach((n, idx) => {
-          this.tone(ctx, now + idx * 0.075, n, n, 0.45, vol * 0.48, 'triangle');
+          this.tone(ctx, bus, now + idx * 0.075, n, n, 0.46, vol * 0.36, 'triangle');
         });
         break;
       }
     }
   }
 
-  private playWood(ctx: AudioContext, event: SfxEvent, now: number, vol: number): void {
+  private playWood(
+    ctx: AudioContext,
+    bus: AudioNode,
+    event: SfxEvent,
+    now: number,
+    vol: number,
+  ): void {
     switch (event) {
       case 'chink':
       case 'favorite':
-        this.tone(ctx, now, 660, 660, 0.18, vol * 0.42, 'sine');
-        this.tone(ctx, now + 0.06, 990, 990, 0.24, vol * 0.28, 'sine');
+        this.tone(ctx, bus, now, 660, 660, 0.2, vol * 0.38, 'sine');
+        this.tone(ctx, bus, now + 0.06, 990, 990, 0.26, vol * 0.28, 'sine');
         break;
       case 'keep':
-        // Soft wooden card-box thunk
-        this.tone(ctx, now, 160, 88, 0.09, vol * 0.65, 'triangle');
-        this.paperRustle(ctx, now, 0.08, vol * 0.28);
+        this.tone(ctx, bus, now, 165, 88, 0.1, vol * 0.58, 'triangle');
+        this.paperRustle(ctx, bus, now, 0.09, vol * 0.28);
         break;
       case 'plop':
-        this.tone(ctx, now, 420, 320, 0.06, vol * 0.3, 'triangle');
+        this.tone(ctx, bus, now, 420, 310, 0.065, vol * 0.32, 'triangle');
         break;
       case 'oink':
-        // Gentle hollow double wood knock
-        this.tone(ctx, now, 280, 190, 0.06, vol * 0.45, 'triangle');
-        this.tone(ctx, now + 0.11, 320, 210, 0.07, vol * 0.4, 'triangle');
+        this.tone(ctx, bus, now, 280, 190, 0.065, vol * 0.46, 'triangle');
+        this.tone(ctx, bus, now + 0.11, 320, 210, 0.075, vol * 0.42, 'triangle');
         break;
       case 'flip':
-        this.paperRustle(ctx, now, 0.15, vol * 0.55);
+        this.paperRustle(ctx, bus, now, 0.15, vol * 0.52);
         break;
       case 'trash':
-        this.paperRustle(ctx, now, 0.18, vol * 0.38);
+        this.paperRustle(ctx, bus, now, 0.18, vol * 0.38);
         break;
       case 'celebrate':
         [392, 493.88, 587.33, 783.99].forEach((n, idx) => {
-          this.tone(ctx, now + idx * 0.09, n, n, 0.55, vol * 0.38, 'sine');
+          this.tone(ctx, bus, now + idx * 0.09, n, n, 0.55, vol * 0.36, 'sine');
         });
         break;
     }
@@ -300,6 +372,7 @@ class AudioEngine {
 
   private tone(
     ctx: AudioContext,
+    bus: AudioNode,
     start: number,
     fStart: number,
     fEnd: number,
@@ -320,12 +393,18 @@ class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(bus);
     osc.start(start);
     osc.stop(start + duration + 0.03);
   }
 
-  private paperRustle(ctx: AudioContext, start: number, duration: number, peak: number): void {
+  private paperRustle(
+    ctx: AudioContext,
+    bus: AudioNode,
+    start: number,
+    duration: number,
+    peak: number,
+  ): void {
     const len = Math.max(1, Math.floor(ctx.sampleRate * duration));
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -337,7 +416,7 @@ class AudioEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'highpass';
-    filter.frequency.value = 1800;
+    filter.frequency.value = 1700;
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(peak, start);
@@ -345,7 +424,7 @@ class AudioEngine {
 
     src.connect(filter);
     filter.connect(g);
-    g.connect(ctx.destination);
+    g.connect(bus);
     src.start(start);
   }
 }

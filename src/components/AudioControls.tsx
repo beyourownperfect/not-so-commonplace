@@ -117,18 +117,25 @@ export function AudioControls() {
                     onChange={(e) => updateSettings({ sfxVolume: Number(e.target.value) })}
                     className="mt-3 w-full accent-[#9e5a42]"
                   />
-                  <div className="mt-2 flex gap-2">
+                  <div className="mt-2 grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => audioEngine.play('plop')}
+                      className="rounded-lg border border-border py-1 font-note text-sm text-ink-soft hover:border-accent/40 hover:text-accent"
+                    >
+                      Plop
+                    </button>
                     <button
                       type="button"
                       onClick={() => audioEngine.play('chink')}
-                      className="flex-1 rounded-lg border border-border py-1 font-note text-sm text-ink-soft hover:border-accent/40 hover:text-accent"
+                      className="rounded-lg border border-border py-1 font-note text-sm text-ink-soft hover:border-accent/40 hover:text-accent"
                     >
                       Chink ✨
                     </button>
                     <button
                       type="button"
                       onClick={() => audioEngine.play('oink')}
-                      className="flex-1 rounded-lg border border-border py-1 font-note text-sm text-ink-soft hover:border-accent/40 hover:text-accent"
+                      className="rounded-lg border border-border py-1 font-note text-sm text-ink-soft hover:border-accent/40 hover:text-accent"
                     >
                       Oink 🐷
                     </button>

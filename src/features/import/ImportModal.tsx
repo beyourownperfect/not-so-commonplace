@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { BookOpen, FileText, Feather, Upload, X } from 'lucide-react';
+import { BookOpen, FileText, Feather, HelpCircle, Upload, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { audioEngine } from '../../audio/engine';
 import { db } from '../../db/database';
@@ -17,7 +17,7 @@ import { parseCompanionHighlightFile } from './clippingsParser';
 import { parseEpubFile } from './epubParser';
 import { extractPdfHighlights } from './pdfExtractor';
 
-type ImportMode = 'file' | 'quick';
+type ImportMode = 'file' | 'quick' | 'guide';
 
 export function ImportModal() {
   const open = useAppStore((s) => s.importModalOpen);
@@ -324,7 +324,7 @@ export function ImportModal() {
               </button>
             </div>
 
-            <div className="mt-5 flex gap-2 border-b border-border pb-3">
+            <div className="mt-5 flex flex-wrap gap-2 border-b border-border pb-3">
               <button
                 type="button"
                 onClick={() => setMode('file')}
@@ -342,6 +342,15 @@ export function ImportModal() {
                 }`}
               >
                 <Feather className="h-3.5 w-3.5" /> Pen a Card
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('guide')}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans text-xs font-medium transition-colors ${
+                  mode === 'guide' ? 'bg-accent text-paper' : 'bg-card text-ink-soft hover:text-ink'
+                }`}
+              >
+                <HelpCircle className="h-3.5 w-3.5" /> How to Highlight
               </button>
             </div>
 
@@ -402,7 +411,14 @@ export function ImportModal() {
 
                 <div className="rounded-xl border border-border/80 bg-card/50 p-3.5 font-serif text-[14px] leading-relaxed text-ink-soft">
                   <FileText className="mr-1.5 inline h-3.5 w-3.5 text-accent" />
-                  <strong>PDFs</strong> extract all embedded highlights automatically and stay local so you can jump back to the exact page. <strong>EPUBs</strong> don’t store highlights inside the file itself, so uploading an EPUB opens our serene built-in reader (or drop a Kindle/KOReader export!).
+                  <strong>PDFs</strong> extract all embedded highlights automatically and stay local so you can jump back to the exact page. <strong>Kindle EPUBs</strong>: export notes as HTML (or drop a DRM-free EPUB to highlight inside our reader).{' '}
+                  <button
+                    type="button"
+                    onClick={() => setMode('guide')}
+                    className="underline decoration-accent/50 underline-offset-2 text-accent hover:opacity-80"
+                  >
+                    See step-by-step guide →
+                  </button>
                 </div>
 
                 {statusMessage && (
@@ -410,6 +426,67 @@ export function ImportModal() {
                     {statusMessage}
                   </p>
                 )}
+              </div>
+            ) : mode === 'guide' ? (
+              <div className="mt-5 space-y-3.5 font-serif text-[15px] leading-relaxed text-ink-soft">
+                <p className="font-hand text-2xl text-ink">
+                  Best way to highlight so imports work effortlessly
+                </p>
+
+                <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
+                  <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
+                    Microsoft Edge · PDFs (Laptop / Desktop)
+                  </p>
+                  <p>
+                    1. Select text → right-click → <strong>Highlight</strong> (yellow, green, pink, or blue automatically map to card-stock colors).<br />
+                    2. Right-click the highlight → <strong>Add comment</strong> to save your marginalia note.<br />
+                    3. Press <strong>Ctrl + S</strong> to save, then drop that PDF right into the Upload tab.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
+                  <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
+                    Adobe Acrobat · PDFs
+                  </p>
+                  <p>
+                    Use the standard <strong>Highlight Text</strong> tool (not the freehand pencil!), add optional sticky-note comments, press <strong>Ctrl + S</strong>, and upload the PDF. Re-uploading later only imports <em>new</em> highlights—never duplicates.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
+                  <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
+                    Kindle App · EPUBs (Recommended)
+                  </p>
+                  <p>
+                    1. Open your book in the Kindle app → tap the <strong>Notebook</strong> icon.<br />
+                    2. Tap <strong>Share / Export</strong> → <strong>Export Notebook</strong> (email yourself the <code>.html</code> file).<br />
+                    3. Upload that <code>.html</code> file here — title, author, page, chapter, and notes import automatically.<br />
+                    <span className="text-ink-muted text-[13.5px]">Using a Kindle e-reader via USB? Upload <code>documents/My Clippings.txt</code>.</span>
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
+                  <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
+                    ReadEra · Phone
+                  </p>
+                  <p>
+                    For PDFs, make sure highlights are saved inside the PDF file before uploading. For EPUB quotes collected in ReadEra, export your ReadEra JSON backup (or share quotes into a <code>.txt</code> file) and drop it into the Upload tab.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-dashed border-amber-600/35 bg-amber-50/50 p-3.5 text-[14px] text-amber-950 dark:bg-amber-950/25 dark:text-amber-100">
+                  <strong>Avoid:</strong> Scanned image-only PDFs (without OCR text) and freehand drawn lines — apps can’t extract text from flat pictures.
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setMode('file')}
+                    className="rounded-full bg-accent px-5 py-2 font-sans text-xs font-medium text-paper hover:opacity-90"
+                  >
+                    Ready to Upload →
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={(e) => void handleQuickSave(e)} className="mt-5 space-y-4">

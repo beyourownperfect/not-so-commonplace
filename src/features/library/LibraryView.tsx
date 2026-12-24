@@ -1,13 +1,20 @@
-import { BookOpen, Trash2, Upload, User, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { AlignLeft, BookOpen, LayoutGrid, Trash2, Upload, User, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { audioEngine } from '../../audio/engine';
+import { HighlightLedger } from '../../components/HighlightLedger';
 import { IndexCard } from '../../components/IndexCard';
+import type { Card } from '../../db/schema';
 import { useAppStore } from '../../store/useAppStore';
+
+type SortMode = 'page' | 'newest' | 'favorites';
+const PAGE_SIZE = 24;
 
 export function LibraryView() {
   const books = useAppStore((s) => s.books);
   const cards = useAppStore((s) => s.cards);
   const themes = useAppStore((s) => s.themes);
+  const settings = useAppStore((s) => s.settings);
+  const updateSettings = useAppStore((s) => s.updateSettings);
   const selectedBookId = useAppStore((s) => s.selectedBookFilter);
   const selectedAuthor = useAppStore((s) => s.selectedAuthorFilter);
   const setBookFilter = useAppStore((s) => s.setBookFilter);
@@ -19,6 +26,12 @@ export function LibraryView() {
   const deleteBook = useAppStore((s) => s.deleteBook);
 
   const [subView, setSubView] = useState<'books' | 'authors'>('books');
+  const [sortMode, setSortMode] = useState<SortMode>('page');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [selectedBookId, selectedAuthor, sortMode]);
 
   const authors = useMemo(() => {
     const map = new Map<string, { name: string; books: Set<string>; kept: number; inbox: number }>();
@@ -39,16 +52,32 @@ export function LibraryView() {
   }, [books, cards]);
 
   const activeCards = useMemo(() => {
+    let list: Card[] | null = null;
     if (selectedBookId) {
-      return cards.filter((c) => c.bookId === selectedBookId && c.status !== 'trash');
+      list = cards.filter((c) => c.bookId === selectedBookId && c.status !== 'trash');
+    } else if (selectedAuthor) {
+      list = cards.filter((c) => c.author === selectedAuthor && c.status !== 'trash');
     }
-    if (selectedAuthor) {
-      return cards.filter((c) => c.author === selectedAuthor && c.status !== 'trash');
+    if (!list) return null;
+
+    const sorted = [...list];
+    if (sortMode === 'page') {
+      sorted.sort((a, b) => {
+        const pa = a.locator.page ?? a.locator.chapterIndex ?? Number.MAX_SAFE_INTEGER;
+        const pb = b.locator.page ?? b.locator.chapterIndex ?? Number.MAX_SAFE_INTEGER;
+        return pa !== pb ? pa - pb : a.createdAt.localeCompare(b.createdAt);
+      });
+    } else if (sortMode === 'favorites') {
+      sorted.sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.createdAt.localeCompare(a.createdAt));
+    } else {
+      sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     }
-    return null;
-  }, [cards, selectedBookId, selectedAuthor]);
+    return sorted;
+  }, [cards, selectedBookId, selectedAuthor, sortMode]);
 
   const activeBook = books.find((b) => b.id === selectedBookId) ?? null;
+  const shownCards = activeCards ? activeCards.slice(0, visibleCount) : [];
+  const remaining = activeCards ? Math.max(0, activeCards.length - shownCards.length) : 0;
 
   return (
     <section className="space-y-7 py-2">
@@ -105,20 +134,59 @@ export function LibraryView() {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
             <div>
               <p className="font-sans text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                {activeBook ? `${activeBook.format.toUpperCase()} · ${activeBook.author}` : 'Author Collection'}
+                {activeBook
+                  ? `${activeBook.format.toUpperCase()} · ${activeBook.author} · ${activeCards.length} highlights`
+                  : `Author Collection · ${activeCards.length} highlights`}
               </p>
               <h3 className="font-serif text-2xl font-medium text-ink">
                 {activeBook ? activeBook.title : selectedAuthor}
               </h3>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as SortMode)}
+                className="rounded-full border border-border bg-paper px-3 py-1.5 font-sans text-xs text-ink-soft focus:border-accent focus:outline-none"
+              >
+                <option value="page">Reading order (Page ↑)</option>
+                <option value="favorites">Favorites first</option>
+                <option value="newest">Newest first</option>
+              </select>
+
+              <div className="flex rounded-full border border-border bg-paper p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.play('plop');
+                    updateSettings({ cardViewMode: 'cards' });
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-sans text-[11px] ${
+                    settings.cardViewMode === 'cards' ? 'bg-accent text-paper' : 'text-ink-soft'
+                  }`}
+                >
+                  <LayoutGrid className="h-3 w-3" /> Cards
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.play('plop');
+                    updateSettings({ cardViewMode: 'ledger' });
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-sans text-[11px] ${
+                    settings.cardViewMode === 'ledger' ? 'bg-accent text-paper' : 'text-ink-soft'
+                  }`}
+                >
+                  <AlignLeft className="h-3 w-3" /> List
+                </button>
+              </div>
+
               {activeBook?.format === 'epub' && activeBook.hasLocalFile && (
                 <button
                   type="button"
                   onClick={() => openBookReader(activeBook.id)}
                   className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-3.5 py-1.5 font-sans text-xs text-accent hover:bg-accent hover:text-paper"
                 >
-                  <BookOpen className="h-3.5 w-3.5" /> Open EPUB Reader
+                  <BookOpen className="h-3.5 w-3.5" /> Read EPUB
                 </button>
               )}
               <button
@@ -134,18 +202,50 @@ export function LibraryView() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            {activeCards.map((card) => (
-              <IndexCard
-                key={card.id}
-                card={card}
-                themes={themes}
-                compact
-                onOpenSource={(c) => openBacktrack(c.id)}
-                onDelete={(c) => void moveToTrash(c.id)}
-              />
-            ))}
-          </div>
+          {settings.cardViewMode === 'ledger' ? (
+            <HighlightLedger
+              cards={shownCards}
+              themes={themes}
+              showBookMeta={!activeBook}
+              onOpenSource={(c) => openBacktrack(c.id)}
+              onDelete={(c) => void moveToTrash(c.id)}
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              {shownCards.map((card) => (
+                <IndexCard
+                  key={card.id}
+                  card={card}
+                  themes={themes}
+                  compact
+                  onOpenSource={(c) => openBacktrack(c.id)}
+                  onDelete={(c) => void moveToTrash(c.id)}
+                />
+              ))}
+            </div>
+          )}
+
+          {remaining > 0 && (
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.play('plop');
+                  setVisibleCount((v) => v + PAGE_SIZE);
+                }}
+                className="rounded-full border border-border bg-card px-5 py-2 font-sans text-xs text-ink-soft hover:border-accent/50 hover:text-ink"
+              >
+                Show {Math.min(PAGE_SIZE, remaining)} more ({remaining} left)
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleCount(activeCards.length)}
+                className="font-sans text-xs text-ink-muted hover:text-accent"
+              >
+                Show all
+              </button>
+            </div>
+          )}
         </div>
       ) : subView === 'books' ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -161,6 +261,8 @@ export function LibraryView() {
                   type="button"
                   onClick={() => {
                     audioEngine.play('flip');
+                    // Auto-select calm List view for highlight-heavy books (12+)
+                    if (kept + inbox >= 12) updateSettings({ cardViewMode: 'ledger' });
                     setBookFilter(book.id);
                   }}
                   className="text-left"
