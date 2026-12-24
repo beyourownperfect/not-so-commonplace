@@ -133,11 +133,11 @@ export function KnowledgeGraphView() {
     const sim = forceSimulation(simNodes)
       .force('link', forceLink<GraphNode, GraphLink>(simLinks).id((d) => d.id).distance((l) => {
         const s = (l.source as GraphNode).kind;
-        return s === 'theme' ? 90 : 62;
+        return s === 'theme' ? 110 : 80;
       }))
-      .force('charge', forceManyBody().strength(showCards ? -160 : -260))
+      .force('charge', forceManyBody().strength(showCards ? -210 : -320))
       .force('center', forceCenter(WIDTH / 2, HEIGHT / 2))
-      .force('collide', forceCollide<GraphNode>().radius((d) => d.radius + 14))
+      .force('collide', forceCollide<GraphNode>().radius((d) => d.radius + 26))
       .stop();
 
     for (let i = 0; i < 160; i++) sim.tick();
