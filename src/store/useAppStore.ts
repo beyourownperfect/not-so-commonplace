@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { audioEngine } from '../audio/engine';
-import { db, seedIfEmpty } from '../db/database';
+import { db, recordTombstone, seedIfEmpty } from '../db/database';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -9,11 +9,13 @@ import {
   type CardKind,
   type CardStockColor,
   type QuietStats,
+  type TabletopBoard,
   type Theme,
 } from '../db/schema';
+import { autoSync, type SyncState } from '../features/sync/autoSync';
 import { computeFingerprint, pickCoverColor, slugify, uid } from '../lib/text';
 
-export type NavTab = 'desk' | 'themes' | 'library' | 'shuffle' | 'graph' | 'trash';
+export type NavTab = 'desk' | 'themes' | 'library' | 'shuffle' | 'tabletop' | 'graph' | 'trash';
 
 export interface ToastItem {
   id: string;
@@ -32,6 +34,10 @@ function loadSettings(): AppSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      ambienceVolumes: {
+        ...DEFAULT_SETTINGS.ambienceVolumes,
+        ...(parsed.ambienceVolumes ?? {}),
+      },
       githubSync: {
         ...DEFAULT_SETTINGS.githubSync,
         ...(parsed.githubSync ?? {}),
@@ -58,19 +64,28 @@ interface AppState {
   books: Book[];
   themes: Theme[];
   cards: Card[];
+  boards: TabletopBoard[];
   stats: QuietStats;
   settings: AppSettings;
   toasts: ToastItem[];
   backtrackCardId: string | null;
   importModalOpen: boolean;
   settingsModalOpen: boolean;
+  syncWizardOpen: boolean;
+  printModalOpen: boolean;
+  printSourceCards: Card[] | null;
+  printTitle: string;
   readingBookId: string | null;
   readingChapterIndex: number | null;
   selectedThemeFilter: string | null;
   selectedAuthorFilter: string | null;
   selectedBookFilter: string | null;
+  activeBoardId: string | null;
 
-  init: () => Promise<void>;
+  syncState: SyncState;
+  syncMessage: string | null;
+
+  init: () => Promise<() => void>;
   refresh: () => Promise<void>;
   setActiveTab: (tab: NavTab) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
@@ -80,16 +95,19 @@ interface AppState {
   openBacktrack: (cardId: string | null) => void;
   setImportModalOpen: (open: boolean) => void;
   setSettingsModalOpen: (open: boolean) => void;
+  setSyncWizardOpen: (open: boolean) => void;
+  openPrintModal: (opts: { cards: Card[]; title: string } | null) => void;
   openBookReader: (bookId: string | null, chapterIndex?: number) => void;
   setThemeFilter: (id: string | null) => void;
   setAuthorFilter: (author: string | null) => void;
   setBookFilter: (bookId: string | null) => void;
+  setActiveBoardId: (id: string | null) => void;
 
-  // Mutations
+  // Card/Theme/Book mutations
   addTheme: (name: string, stockColor?: CardStockColor) => Promise<Theme>;
   deleteTheme: (id: string) => Promise<{ themeName: string; untaggedCount: number }>;
   updateCard: (id: string, patch: Partial<Card>) => Promise<void>;
-  keepCard: (id: string, patch?: Partial<Card>) => Promise<boolean>; // returns true if milestone hit
+  keepCard: (id: string, patch?: Partial<Card>) => Promise<boolean>;
   toggleFavorite: (id: string) => Promise<void>;
   moveToTrash: (id: string) => Promise<void>;
   restoreFromTrash: (id: string) => Promise<void>;
@@ -113,6 +131,12 @@ interface AppState {
     bookId?: string;
   }) => Promise<Card>;
   deleteBook: (bookId: string) => Promise<void>;
+
+  // Tabletop Synthesis Board mutations
+  createBoard: (title: string) => Promise<TabletopBoard>;
+  updateBoard: (id: string, patch: Partial<TabletopBoard>) => Promise<void>;
+  deleteBoard: (id: string) => Promise<void>;
+  pinCardToBoard: (cardId: string, boardId?: string) => Promise<void>;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -121,50 +145,101 @@ export const useAppStore = create<AppState>((set, get) => ({
   books: [],
   themes: [],
   cards: [],
+  boards: [],
   stats: { id: 'stats', totalSorted: 0 },
   settings: loadSettings(),
   toasts: [],
   backtrackCardId: null,
   importModalOpen: false,
   settingsModalOpen: false,
+  syncWizardOpen: false,
+  printModalOpen: false,
+  printSourceCards: null,
+  printTitle: '',
   readingBookId: null,
   readingChapterIndex: null,
   selectedThemeFilter: null,
   selectedAuthorFilter: null,
   selectedBookFilter: null,
+  activeBoardId: null,
+  syncState: 'idle',
+  syncMessage: null,
 
   init: async () => {
     const settings = get().settings;
     applyThemeClass(settings.themeMode);
+    // Browser autoplay policy: start ambience off until user taps to resume
+    const bootSettings: AppSettings = {
+      ...settings,
+      ambienceTrack: 'off',
+      birdsEnabled: false,
+    };
     audioEngine.configure({
-      soundPack: settings.soundPack,
-      sfxVolume: settings.sfxVolume,
-      birdsVolume: settings.birdsVolume,
-      birdsEnabled: false, // browser autoplay policy: wait for explicit user toggle
+      soundPack: bootSettings.soundPack,
+      sfxVolume: bootSettings.sfxVolume,
+      ambienceTrack: 'off',
+      ambienceVolume: 0,
     });
-    if (settings.birdsEnabled) {
-      // keep saved visual preference softly off until clicked so audio never errors
-      set({ settings: { ...settings, birdsEnabled: false } });
-    }
+    set({ settings: bootSettings });
+
     await seedIfEmpty();
     await get().refresh();
+
+    // Handle Android PWA Web Share Target (?shared_text=...&shared_title=...)
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const sharedText = params.get('shared_text') || params.get('text') || '';
+      const sharedTitle = params.get('shared_title') || params.get('title') || '';
+      if (sharedText.trim()) {
+        await get().createManualCard({
+          text: sharedText.trim(),
+          bookTitle: sharedTitle.trim() || 'Shared Quote',
+          author: 'Clipped',
+          kind: 'quote',
+          themes: [],
+          stockColor: 'cream',
+          status: 'inbox',
+        });
+        get().notify('Captured shared quote onto your Sorting Desk!', 'joy');
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
+
+    const cleanupSync = autoSync.init({
+      getConfig: () => get().settings.githubSync,
+      onStatus: (syncState, message, syncedAt) => {
+        set({ syncState, syncMessage: message ?? null });
+        if (syncedAt) {
+          get().updateGitHubSync({ lastSyncedAt: syncedAt });
+        }
+      },
+      onDataPulled: async () => {
+        await get().refresh();
+        get().notify('Synced latest highlights from your vault.', 'calm');
+      },
+    });
+
     set({ initialized: true });
+    return cleanupSync;
   },
 
   refresh: async () => {
-    const [books, themes, cards, stats] = await Promise.all([
+    const [books, themes, cards, boards, stats] = await Promise.all([
       db.books.toArray(),
       db.themes.toArray(),
       db.cards.toArray(),
+      db.boards.toArray(),
       db.meta.get('stats'),
     ]);
     books.sort((a, b) => b.addedAt.localeCompare(a.addedAt));
     themes.sort((a, b) => a.name.localeCompare(b.name));
     cards.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    boards.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     set({
       books,
       themes,
       cards,
+      boards,
       stats: stats ?? { id: 'stats', totalSorted: 0 },
     });
   },
@@ -175,14 +250,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   updateSettings: (patch) => {
-    const next = { ...get().settings, ...patch };
+    const prev = get().settings;
+    const next: AppSettings = {
+      ...prev,
+      ...patch,
+      ambienceVolumes: patch.ambienceVolumes ?? prev.ambienceVolumes,
+    };
     saveSettings(next);
     if (patch.themeMode) applyThemeClass(next.themeMode);
+    const activeVol =
+      next.ambienceTrack === 'off' ? 0 : next.ambienceVolumes[next.ambienceTrack];
     audioEngine.configure({
       soundPack: next.soundPack,
       sfxVolume: next.sfxVolume,
-      birdsVolume: next.birdsVolume,
-      birdsEnabled: next.birdsEnabled,
+      ambienceTrack: next.ambienceTrack,
+      ambienceVolume: activeVol,
     });
     set({ settings: next });
   },
@@ -219,6 +301,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ settingsModalOpen: open });
   },
 
+  setSyncWizardOpen: (open) => {
+    if (open) audioEngine.play('plop');
+    set({ syncWizardOpen: open });
+  },
+
+  openPrintModal: (opts) => {
+    if (opts) {
+      audioEngine.play('flip');
+      set({ printModalOpen: true, printSourceCards: opts.cards, printTitle: opts.title });
+    } else {
+      set({ printModalOpen: false, printSourceCards: null, printTitle: '' });
+    }
+  },
+
   openBookReader: (bookId, chapterIndex) => {
     if (bookId) audioEngine.play('flip');
     set({ readingBookId: bookId, readingChapterIndex: chapterIndex ?? null });
@@ -227,6 +323,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setThemeFilter: (id) => set({ selectedThemeFilter: id }),
   setAuthorFilter: (author) => set({ selectedAuthorFilter: author }),
   setBookFilter: (bookId) => set({ selectedBookFilter: bookId }),
+  setActiveBoardId: (id) => set({ activeBoardId: id }),
 
   addTheme: async (name, stockColor = 'cream') => {
     const trimmed = name.trim();
@@ -243,6 +340,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await db.themes.put(theme);
     audioEngine.play('plop');
     await get().refresh();
+    autoSync.schedulePush();
     return theme;
   },
 
@@ -252,8 +350,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const now = new Date().toISOString();
     let untaggedCount = 0;
 
-    await db.transaction('rw', [db.themes, db.cards], async () => {
+    await db.transaction('rw', [db.themes, db.cards, db.tombstones], async () => {
       await db.themes.delete(id);
+      await recordTombstone('theme', id);
       const affected = await db.cards.where('themes').equals(id).toArray();
       untaggedCount = affected.length;
       for (const c of affected) {
@@ -271,12 +370,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         : `Deleted "${themeName}".`,
     );
     await get().refresh();
+    autoSync.schedulePush();
     return { themeName, untaggedCount };
   },
 
   updateCard: async (id, patch) => {
     await db.cards.update(id, { ...patch, updatedAt: new Date().toISOString() });
     await get().refresh();
+    autoSync.schedulePush();
   },
 
   keepCard: async (id, patch = {}) => {
@@ -291,10 +392,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         incubatedAt: now,
         updatedAt: now,
       });
-      await db.meta.put({
-        id: 'stats',
-        totalSorted: nextTotal,
-      });
+      await db.meta.put({ id: 'stats', totalSorted: nextTotal });
     });
 
     if (milestone) {
@@ -305,6 +403,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     await get().refresh();
+    autoSync.schedulePush();
     return milestone;
   },
 
@@ -315,6 +414,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await db.cards.update(id, { favorite: next, updatedAt: new Date().toISOString() });
     audioEngine.play(next ? 'favorite' : 'plop');
     await get().refresh();
+    autoSync.schedulePush();
   },
 
   moveToTrash: async (id) => {
@@ -323,6 +423,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     audioEngine.play('trash');
     get().notify('Moved to Trash Bin — recoverable anytime.');
     await get().refresh();
+    autoSync.schedulePush();
   },
 
   restoreFromTrash: async (id) => {
@@ -334,20 +435,52 @@ export const useAppStore = create<AppState>((set, get) => ({
     audioEngine.play('chink');
     get().notify('Restored back to your commonplace box.', 'joy');
     await get().refresh();
+    autoSync.schedulePush();
   },
 
   deletePermanently: async (id) => {
-    await db.cards.delete(id);
+    await db.transaction('rw', [db.cards, db.tombstones, db.boards], async () => {
+      await db.cards.delete(id);
+      await recordTombstone('card', id);
+      const boards = await db.boards.toArray();
+      const now = new Date().toISOString();
+      for (const b of boards) {
+        if (b.items.some((i) => i.cardId === id)) {
+          await db.boards.update(b.id, {
+            items: b.items.filter((i) => i.cardId !== id).map((it, idx) => ({ ...it, order: idx })),
+            updatedAt: now,
+          });
+        }
+      }
+    });
     audioEngine.play('trash');
     await get().refresh();
+    autoSync.schedulePush();
   },
 
   emptyTrash: async () => {
     const trashIds = get().cards.filter((c) => c.status === 'trash').map((c) => c.id);
-    await db.cards.bulkDelete(trashIds);
+    await db.transaction('rw', [db.cards, db.tombstones, db.boards], async () => {
+      await db.cards.bulkDelete(trashIds);
+      await recordTombstone('card', trashIds);
+      const trashSet = new Set(trashIds);
+      const boards = await db.boards.toArray();
+      const now = new Date().toISOString();
+      for (const b of boards) {
+        if (b.items.some((i) => trashSet.has(i.cardId))) {
+          await db.boards.update(b.id, {
+            items: b.items
+              .filter((i) => !trashSet.has(i.cardId))
+              .map((it, idx) => ({ ...it, order: idx })),
+            updatedAt: now,
+          });
+        }
+      }
+    });
     audioEngine.play('trash');
     get().notify(`Cleared ${trashIds.length} discarded note${trashIds.length === 1 ? '' : 's'}.`);
     await get().refresh();
+    autoSync.schedulePush();
   },
 
   createManualCard: async (input) => {
@@ -358,7 +491,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     let book = input.bookId ? get().books.find((b) => b.id === input.bookId) : undefined;
     if (!book) {
       book = get().books.find(
-        (b) => b.title.toLowerCase() === bookTitle.toLowerCase() && b.author.toLowerCase() === author.toLowerCase(),
+        (b) =>
+          b.title.toLowerCase() === bookTitle.toLowerCase() &&
+          b.author.toLowerCase() === author.toLowerCase(),
       );
     }
 
@@ -406,19 +541,83 @@ export const useAppStore = create<AppState>((set, get) => ({
     await db.cards.put(card);
     audioEngine.play('keep');
     await get().refresh();
+    autoSync.schedulePush();
     return card;
   },
 
   deleteBook: async (bookId) => {
-    await db.transaction('rw', [db.books, db.cards, db.bookFiles], async () => {
+    await db.transaction('rw', [db.books, db.cards, db.bookFiles, db.tombstones], async () => {
+      const bookCards = await db.cards.where('bookId').equals(bookId).toArray();
+      const cardIds = bookCards.map((c) => c.id);
       await db.books.delete(bookId);
       await db.bookFiles.delete(bookId);
-      const bookCards = await db.cards.where('bookId').equals(bookId).toArray();
-      await db.cards.bulkDelete(bookCards.map((c) => c.id));
+      await db.cards.bulkDelete(cardIds);
+      await recordTombstone('book', bookId);
+      await recordTombstone('card', cardIds);
     });
     if (get().selectedBookFilter === bookId) set({ selectedBookFilter: null });
     audioEngine.play('trash');
     get().notify('Removed book and its cards from local library.');
     await get().refresh();
+    autoSync.schedulePush();
+  },
+
+  // Tabletop Synthesis Board mutations
+  createBoard: async (title) => {
+    const now = new Date().toISOString();
+    const board: TabletopBoard = {
+      id: uid('board'),
+      title: title.trim() || 'Untitled Outline',
+      intro: '',
+      items: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    await db.boards.put(board);
+    audioEngine.play('plop');
+    await get().refresh();
+    set({ activeBoardId: board.id });
+    autoSync.schedulePush();
+    return board;
+  },
+
+  updateBoard: async (id, patch) => {
+    await db.boards.update(id, { ...patch, updatedAt: new Date().toISOString() });
+    await get().refresh();
+    autoSync.schedulePush();
+  },
+
+  deleteBoard: async (id) => {
+    await db.transaction('rw', [db.boards, db.tombstones], async () => {
+      await db.boards.delete(id);
+      await recordTombstone('board', id);
+    });
+    if (get().activeBoardId === id) set({ activeBoardId: null });
+    audioEngine.play('trash');
+    await get().refresh();
+    autoSync.schedulePush();
+  },
+
+  pinCardToBoard: async (cardId, boardId) => {
+    let target = boardId
+      ? get().boards.find((b) => b.id === boardId)
+      : get().boards.find((b) => b.id === get().activeBoardId) ?? get().boards[0];
+
+    if (!target) {
+      target = await get().createBoard('My Reading Outline');
+    }
+
+    if (target.items.some((i) => i.cardId === cardId)) {
+      get().notify(`Already pinned to "${target.title}".`);
+      return;
+    }
+
+    const nextItems = [
+      ...target.items,
+      { id: uid('bi'), cardId, bridgeNote: '', order: target.items.length },
+    ];
+    await get().updateBoard(target.id, { items: nextItems });
+    audioEngine.play('chink');
+    get().notify(`Pinned card to Tabletop "${target.title}".`, 'joy');
   },
 }));

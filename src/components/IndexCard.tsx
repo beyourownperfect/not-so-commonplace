@@ -1,4 +1,4 @@
-import { BookOpen, Feather, Lightbulb, Quote, RotateCcw, Sparkles, Star, Trash2 } from 'lucide-react';
+import { BookOpen, Feather, Lightbulb, Pin, Quote, RotateCcw, Sparkles, Star, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { CARD_KIND_META, type Card, type CardKind, type Theme } from '../db/schema';
 import { useAppStore } from '../store/useAppStore';
@@ -34,6 +34,7 @@ export function IndexCard({
 }: IndexCardProps) {
   const showRuledLines = useAppStore((s) => s.settings.showRuledLines);
   const toggleFavorite = useAppStore((s) => s.toggleFavorite);
+  const pinCardToBoard = useAppStore((s) => s.pinCardToBoard);
   const kindMeta = CARD_KIND_META[card.kind];
   const cardThemes = card.themes
     .map((id) => themes.find((t) => t.id === id))
@@ -125,6 +126,16 @@ export function IndexCard({
               title="Restore note"
             >
               <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {card.status === 'kept' && (
+            <button
+              type="button"
+              onClick={() => void pinCardToBoard(card.id)}
+              className="rounded-full p-1.5 text-ink-muted opacity-0 transition-all hover:bg-accent-soft hover:text-accent group-hover:opacity-100 focus:opacity-100"
+              title="Pin to Tabletop"
+            >
+              <Pin className="h-3.5 w-3.5" />
             </button>
           )}
           <button

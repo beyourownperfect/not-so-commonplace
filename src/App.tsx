@@ -3,6 +3,7 @@ import {
   Cloud,
   Inbox,
   Layers,
+  LayoutPanelLeft,
   Network,
   Plus,
   Shuffle,
@@ -11,15 +12,19 @@ import {
 import { useEffect, type ReactNode } from 'react';
 import { audioEngine } from './audio/engine';
 import { AudioControls } from './components/AudioControls';
+import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { SourceBacktracker } from './components/SourceBacktracker';
 import { ToastStack } from './components/ToastStack';
 import { KnowledgeGraphView } from './features/graph/KnowledgeGraphView';
 import { EpubReaderModal } from './features/import/EpubReaderModal';
 import { ImportModal } from './features/import/ImportModal';
 import { LibraryView } from './features/library/LibraryView';
+import { PrintModal } from './features/print/PrintModal';
 import { ShuffleView } from './features/shuffle/ShuffleView';
 import { SortingDeskView } from './features/sorting-desk/SortingDeskView';
 import { SettingsModal } from './features/sync/SettingsModal';
+import { SyncWizardModal } from './features/sync/SyncWizardModal';
+import { TabletopView } from './features/tabletop/TabletopView';
 import { ThemesView } from './features/themes/ThemesView';
 import { TrashView } from './features/trash/TrashView';
 import { useAppStore, type NavTab } from './store/useAppStore';
@@ -29,6 +34,7 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: ReactNode }[] = [
   { id: 'themes', label: 'Themes', icon: <Layers className="h-3.5 w-3.5" /> },
   { id: 'library', label: 'Library', icon: <BookOpen className="h-3.5 w-3.5" /> },
   { id: 'shuffle', label: 'Shuffle', icon: <Shuffle className="h-3.5 w-3.5" /> },
+  { id: 'tabletop', label: 'Tabletop', icon: <LayoutPanelLeft className="h-3.5 w-3.5" /> },
   { id: 'graph', label: 'Graph', icon: <Network className="h-3.5 w-3.5" /> },
   { id: 'trash', label: 'Trash', icon: <Trash2 className="h-3.5 w-3.5" /> },
 ];
@@ -41,13 +47,22 @@ export default function App() {
   const cards = useAppStore((s) => s.cards);
   const setImportModalOpen = useAppStore((s) => s.setImportModalOpen);
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen);
+  const syncWizardOpen = useAppStore((s) => s.syncWizardOpen);
+  const setSyncWizardOpen = useAppStore((s) => s.setSyncWizardOpen);
+  const syncState = useAppStore((s) => s.syncState);
+  const syncMessage = useAppStore((s) => s.syncMessage);
 
   useEffect(() => {
-    void init();
+    let cleanupSync: (() => void) | undefined;
+    void init().then((fn) => {
+      cleanupSync = fn;
+    });
+
     const unlock = () => audioEngine.unlock();
     window.addEventListener('pointerdown', unlock, { once: true });
     window.addEventListener('keydown', unlock, { once: true });
     return () => {
+      cleanupSync?.();
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };
@@ -56,10 +71,21 @@ export default function App() {
   const inboxCount = cards.filter((c) => c.status === 'inbox').length;
   const trashCount = cards.filter((c) => c.status === 'trash').length;
 
+  const syncDotClass =
+    syncState === 'syncing'
+      ? 'bg-amber-500 animate-pulse'
+      : syncState === 'synced'
+        ? 'bg-emerald-600 dark:bg-emerald-400'
+        : syncState === 'offline'
+          ? 'bg-amber-500'
+          : syncState === 'error'
+            ? 'bg-rose-600'
+            : '';
+
   return (
     <div className="min-h-screen flex flex-col">
       {/* Calm, minimalist top study bar */}
-      <header className="sticky top-0 z-30 border-b border-border bg-paper/90 backdrop-blur-md">
+      <header className="print:hidden sticky top-0 z-30 border-b border-border bg-paper/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3 sm:px-6 lg:flex-nowrap">
           <button
             type="button"
@@ -71,7 +97,7 @@ export default function App() {
             </span>
           </button>
 
-          <nav className="order-3 flex w-full items-center justify-center gap-1 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:overflow-visible lg:pb-0">
+          <nav className="order-3 flex w-full items-center justify-center gap-0.5 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:overflow-visible lg:pb-0">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               const badge =
@@ -81,7 +107,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 font-sans text-xs transition-all ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 font-sans text-xs transition-all xl:px-3 ${
                     active
                       ? 'bg-accent text-paper shadow-sm'
                       : 'text-ink-soft hover:bg-card hover:text-ink'
@@ -114,11 +140,17 @@ export default function App() {
             </button>
             <button
               type="button"
+              aria-label="Backup & sync"
               onClick={() => setSettingsModalOpen(true)}
-              className="rounded-full border border-border bg-card/70 p-1.5 text-ink-soft transition-colors hover:border-accent/40 hover:text-ink"
-              title="Backup & Private GitHub Sync"
+              className="relative rounded-full border border-border bg-card/70 p-1.5 text-ink-soft transition-colors hover:border-accent/40 hover:text-ink"
+              title={syncMessage || 'Backup & Private GitHub Sync'}
             >
               <Cloud className="h-3.5 w-3.5" />
+              {syncDotClass && (
+                <span
+                  className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-paper ${syncDotClass}`}
+                />
+              )}
             </button>
             <AudioControls />
           </div>
@@ -126,7 +158,7 @@ export default function App() {
       </header>
 
       {/* Main serene workspace */}
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-7 sm:px-6">
+      <main className="print:hidden mx-auto w-full max-w-6xl flex-1 px-4 py-7 sm:px-6">
         {!initialized ? (
           <div className="py-24 text-center font-hand text-2xl text-ink-muted">
             Setting up your reading desk…
@@ -137,13 +169,14 @@ export default function App() {
             {activeTab === 'themes' && <ThemesView />}
             {activeTab === 'library' && <LibraryView />}
             {activeTab === 'shuffle' && <ShuffleView />}
+            {activeTab === 'tabletop' && <TabletopView />}
             {activeTab === 'graph' && <KnowledgeGraphView />}
             {activeTab === 'trash' && <TrashView />}
           </>
         )}
       </main>
 
-      <footer className="mx-auto w-full max-w-6xl px-6 py-6 text-center font-serif text-xs italic text-ink-muted">
+      <footer className="print:hidden mx-auto w-full max-w-6xl px-6 py-6 text-center font-serif text-xs italic text-ink-muted">
         Inspired by Robert Greene &amp; Ryan Holiday · Stored locally in this browser —{' '}
         <button
           type="button"
@@ -157,9 +190,12 @@ export default function App() {
       {/* Global overlays & drawers */}
       <ImportModal />
       <SettingsModal />
+      <SyncWizardModal open={syncWizardOpen} onClose={() => setSyncWizardOpen(false)} />
+      <PrintModal />
       <SourceBacktracker />
       <EpubReaderModal />
       <ToastStack />
+      <PwaUpdatePrompt />
     </div>
   );
 }

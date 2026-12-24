@@ -3,20 +3,20 @@ import { db } from '../../db/database';
 import {
   SCHEMA_VERSION,
   VaultExportSchema,
-  type Book,
   type Card,
   type GitHubSyncConfig,
-  type QuietStats,
-  type Theme,
   type VaultExport,
 } from '../../db/schema';
 import { slugify } from '../../lib/text';
+import { mergeVaults, pruneTombstones } from './merge';
 
 export async function buildVaultExport(): Promise<VaultExport> {
-  const [books, themes, cards, stats] = await Promise.all([
+  const [books, themes, cards, boards, tombstones, stats] = await Promise.all([
     db.books.toArray(),
     db.themes.toArray(),
     db.cards.toArray(),
+    db.boards.toArray(),
+    db.tombstones.toArray(),
     db.meta.get('stats'),
   ]);
 
@@ -26,8 +26,42 @@ export async function buildVaultExport(): Promise<VaultExport> {
     books,
     themes,
     cards,
+    boards,
+    tombstones: pruneTombstones(tombstones),
     stats,
   };
+}
+
+export async function applyMergedVault(merged: VaultExport): Promise<void> {
+  const localFileKeys = await db.bookFiles.toCollection().primaryKeys();
+  const localFileSet = new Set(localFileKeys);
+
+  // Never falsely claim a binary PDF/EPUB exists on a device where only JSON was restored
+  const safeBooks = merged.books.map((b) => ({
+    ...b,
+    hasLocalFile: localFileSet.has(b.id),
+  }));
+
+  await db.transaction(
+    'rw',
+    [db.books, db.themes, db.cards, db.boards, db.tombstones, db.meta],
+    async () => {
+      await db.books.clear();
+      await db.themes.clear();
+      await db.cards.clear();
+      await db.boards.clear();
+      await db.tombstones.clear();
+
+      await db.books.bulkPut(safeBooks);
+      await db.themes.bulkPut(merged.themes);
+      await db.cards.bulkPut(merged.cards);
+      await db.boards.bulkPut(merged.boards);
+      await db.tombstones.bulkPut(merged.tombstones);
+      if (merged.stats) {
+        await db.meta.put(merged.stats);
+      }
+    },
+  );
 }
 
 export async function downloadJsonBackup(): Promise<void> {
@@ -43,7 +77,6 @@ export async function downloadMarkdownVaultZip(): Promise<void> {
 
   zip.file('library.json', JSON.stringify(payload, null, 2));
 
-  // Create human-readable Markdown notes per book
   const kept = payload.cards.filter((c) => c.status === 'kept');
   const byBook = new Map<string, Card[]>();
   for (const card of kept) {
@@ -52,7 +85,7 @@ export async function downloadMarkdownVaultZip(): Promise<void> {
     byBook.set(card.bookId, arr);
   }
 
-  let readme = `# Not So Commonplace Vault\n\nExported: ${payload.exportedAt}\n\n- **Books**: ${payload.books.length}\n- **Kept Cards**: ${kept.length}\n- **Themes**: ${payload.themes.length}\n\n## Books\n`;
+  let readme = `# Not So Commonplace Vault\n\nExported: ${payload.exportedAt}\n\n- **Books**: ${payload.books.length}\n- **Kept Cards**: ${kept.length}\n- **Themes**: ${payload.themes.length}\n- **Tabletop Boards**: ${payload.boards.length}\n\n## Books\n`;
 
   for (const book of payload.books) {
     const cards = byBook.get(book.id) ?? [];
@@ -75,7 +108,7 @@ export async function downloadMarkdownVaultZip(): Promise<void> {
   triggerDownload(blob, `not-so-commonplace-vault-${new Date().toISOString().slice(0, 10)}.zip`);
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
+export function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -84,58 +117,20 @@ function triggerDownload(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-/**
- * Conflict-safe timestamp merge: keeps the most recently updated version of every book/theme/card.
- */
-export function mergeByUpdatedAt<T extends { id: string; updatedAt: string }>(
-  localItems: T[],
-  remoteItems: T[],
-): T[] {
-  const map = new Map<string, T>();
-  for (const item of localItems) map.set(item.id, item);
-  for (const remote of remoteItems) {
-    const existing = map.get(remote.id);
-    if (!existing || new Date(remote.updatedAt).getTime() > new Date(existing.updatedAt).getTime()) {
-      map.set(remote.id, remote);
-    }
-  }
-  return Array.from(map.values());
-}
-
-export async function importVaultJson(rawText: string): Promise<{ books: number; cards: number; themes: number }> {
+export async function importVaultJson(
+  rawText: string,
+): Promise<{ books: number; cards: number; themes: number; boards: number }> {
   const parsed = VaultExportSchema.parse(JSON.parse(rawText));
+  const local = await buildVaultExport();
+  const merged = mergeVaults(local, parsed);
+  await applyMergedVault(merged);
 
-  const [localBooks, localThemes, localCards, localFileKeys] = await Promise.all([
-    db.books.toArray(),
-    db.themes.toArray(),
-    db.cards.toArray(),
-    db.bookFiles.toCollection().primaryKeys(),
-  ]);
-
-  const localFileSet = new Set(localFileKeys);
-  const books: Book[] = mergeByUpdatedAt(localBooks, parsed.books).map((b) => ({
-    ...b,
-    // Never falsely claim a binary PDF/EPUB exists on a new device where only JSON was restored
-    hasLocalFile: localFileSet.has(b.id),
-  }));
-  const themes: Theme[] = mergeByUpdatedAt(localThemes, parsed.themes);
-  const cards: Card[] = mergeByUpdatedAt(localCards, parsed.cards);
-
-  await db.transaction('rw', [db.books, db.themes, db.cards, db.meta], async () => {
-    await db.books.bulkPut(books);
-    await db.themes.bulkPut(themes);
-    await db.cards.bulkPut(cards);
-    if (parsed.stats) {
-      const current = await db.meta.get('stats');
-      const next: QuietStats = {
-        id: 'stats',
-        totalSorted: Math.max(current?.totalSorted ?? 0, parsed.stats.totalSorted),
-      };
-      await db.meta.put(next);
-    }
-  });
-
-  return { books: parsed.books.length, cards: parsed.cards.length, themes: parsed.themes.length };
+  return {
+    books: merged.books.length,
+    cards: merged.cards.length,
+    themes: merged.themes.length,
+    boards: merged.boards.length,
+  };
 }
 
 function toBase64Utf8(str: string): string {
@@ -154,16 +149,22 @@ function fromBase64Utf8(b64: string): string {
 
 /**
  * Sync structured library JSON to a user-owned private GitHub repository via GitHub REST API.
- * Every sync creates a durable Git commit — versioned forever and completely private.
+ * Handles tombstones, merges by updatedAt, and retries cleanly once on HTTP 409 conflict.
  */
-export async function syncWithGitHub(config: GitHubSyncConfig): Promise<{ syncedAt: string; message: string }> {
+export async function syncWithGitHub(
+  config: GitHubSyncConfig,
+  opts?: { pullOnly?: boolean; skipRetry?: boolean; fetchImpl?: typeof fetch },
+): Promise<{ syncedAt: string; message: string; mergedChanged: boolean }> {
+  const fetchFn = opts?.fetchImpl ?? fetch;
+
   if (!config.owner.trim() || !config.repo.trim() || !config.token.trim()) {
     throw new Error('Please enter your GitHub username, private repo name, and fine-grained token.');
   }
 
   const folder = config.folder.replace(/^\/+|\/+$/g, '') || 'vault';
   const filePath = `${folder}/library.json`;
-  const apiUrl = `https://api.github.com/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${filePath}`;
+  const branch = config.branch.trim() || 'main';
+  const apiUrl = `https://api.github.com/repos/${encodeURIComponent(config.owner.trim())}/${encodeURIComponent(config.repo.trim())}/contents/${filePath}`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${config.token.trim()}`,
     Accept: 'application/vnd.github+json',
@@ -171,33 +172,68 @@ export async function syncWithGitHub(config: GitHubSyncConfig): Promise<{ synced
   };
 
   let remoteSha: string | undefined;
-  let mergedRemoteCount = 0;
+  let remoteVault: VaultExport | null = null;
 
-  const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(config.branch || 'main')}`, { headers });
+  const getRes = await fetchFn(`${apiUrl}?ref=${encodeURIComponent(branch)}`, { headers });
   if (getRes.ok) {
     const fileData = (await getRes.json()) as { sha: string; content: string };
     remoteSha = fileData.sha;
-    const remoteJson = fromBase64Utf8(fileData.content);
-    const imported = await importVaultJson(remoteJson);
-    mergedRemoteCount = imported.cards;
+    remoteVault = VaultExportSchema.parse(JSON.parse(fromBase64Utf8(fileData.content)));
   } else if (getRes.status !== 404) {
     const errText = await getRes.text();
     throw new Error(`GitHub read failed (${getRes.status}): ${errText.slice(0, 140)}`);
   }
 
-  const freshPayload = await buildVaultExport();
+  const localVault = await buildVaultExport();
+  const merged = remoteVault ? mergeVaults(localVault, remoteVault) : localVault;
+
+  const localSig = JSON.stringify({
+    b: localVault.books.length,
+    t: localVault.themes.length,
+    c: localVault.cards.map((x) => `${x.id}:${x.updatedAt}`),
+    d: localVault.tombstones.length,
+    bd: localVault.boards.map((x) => `${x.id}:${x.updatedAt}`),
+  });
+  const mergedSig = JSON.stringify({
+    b: merged.books.length,
+    t: merged.themes.length,
+    c: merged.cards.map((x) => `${x.id}:${x.updatedAt}`),
+    d: merged.tombstones.length,
+    bd: merged.boards.map((x) => `${x.id}:${x.updatedAt}`),
+  });
+  const mergedChanged = localSig !== mergedSig;
+
+  if (remoteVault && mergedChanged) {
+    await applyMergedVault(merged);
+  }
+
+  if (opts?.pullOnly) {
+    return {
+      syncedAt: new Date().toISOString(),
+      message: mergedChanged
+        ? `Pulled updates from ${config.owner}/${config.repo}.`
+        : `Already up to date with ${config.owner}/${config.repo}.`,
+      mergedChanged,
+    };
+  }
+
   const body = {
-    message: `sync(not-so-commonplace): ${freshPayload.cards.filter((c) => c.status === 'kept').length} cards (${new Date().toISOString().slice(0, 16)})`,
-    content: toBase64Utf8(JSON.stringify(freshPayload, null, 2)),
-    branch: config.branch || 'main',
+    message: `sync(not-so-commonplace): ${merged.cards.filter((c) => c.status === 'kept').length} cards (${new Date().toISOString().slice(0, 16)})`,
+    content: toBase64Utf8(JSON.stringify(merged, null, 2)),
+    branch,
     ...(remoteSha ? { sha: remoteSha } : {}),
   };
 
-  const putRes = await fetch(apiUrl, {
+  const putRes = await fetchFn(apiUrl, {
     method: 'PUT',
     headers,
     body: JSON.stringify(body),
   });
+
+  // Handle simultaneous two-device commit race cleanly: re-fetch, re-merge, retry once
+  if (putRes.status === 409 && !opts?.skipRetry) {
+    return syncWithGitHub(config, { ...opts, skipRetry: true });
+  }
 
   if (!putRes.ok) {
     const errText = await putRes.text();
@@ -205,9 +241,10 @@ export async function syncWithGitHub(config: GitHubSyncConfig): Promise<{ synced
   }
 
   return {
-    syncedAt: freshPayload.exportedAt,
+    syncedAt: merged.exportedAt,
     message: remoteSha
-      ? `Merged ${mergedRemoteCount} remote cards & committed to ${config.owner}/${config.repo}.`
-      : `Created initial vault snapshot in ${config.owner}/${config.repo}.`,
+      ? `Synced ${merged.cards.filter((c) => c.status !== 'trash').length} highlights with ${config.owner}/${config.repo}.`
+      : `Created initial vault in ${config.owner}/${config.repo}.`,
+    mergedChanged,
   };
 }

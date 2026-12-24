@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { stripInlineMarkers } from '../src/components/FormattedQuote';
-import { VaultExportSchema, type Card } from '../src/db/schema';
+import { VaultExportSchema, type Card, type TabletopBoard, type VaultExport } from '../src/db/schema';
+import { mergeCollectionWithTombstones, mergeVaults } from '../src/features/sync/merge';
+import { buildBoardEssayMarkdown } from '../src/features/tabletop/exportEssay';
 import {
   parseKindleClippings,
   parseKindleHtmlExport,
@@ -9,7 +11,6 @@ import {
   parseReadEraJson,
 } from '../src/features/import/clippingsParser';
 import { extractTextForQuadPoints, type PdfTextItemLike } from '../src/features/import/pdfExtractor';
-import { mergeByUpdatedAt } from '../src/features/sync/backup';
 import { findEchoes } from '../src/lib/echoes';
 import { cleanHighlightText, computeFingerprint } from '../src/lib/text';
 
@@ -149,7 +150,7 @@ Meditations (Aurelius, Marcus)
   });
 });
 
-describe('mergeByUpdatedAt', () => {
+describe('mergeCollectionWithTombstones', () => {
   it('keeps the newer copy of conflicting records without losing unique items', () => {
     const local = [
       { id: '1', updatedAt: '2026-01-01T10:00:00Z', val: 'old' },
@@ -159,7 +160,7 @@ describe('mergeByUpdatedAt', () => {
       { id: '1', updatedAt: '2026-01-03T10:00:00Z', val: 'newer-remote' },
       { id: '3', updatedAt: '2026-01-02T10:00:00Z', val: 'remote-only' },
     ];
-    const merged = mergeByUpdatedAt(local, remote);
+    const merged = mergeCollectionWithTombstones(local, remote, [], 'card');
     expect(merged).toHaveLength(3);
     expect(merged.find((m) => m.id === '1')?.val).toBe('newer-remote');
   });
@@ -255,5 +256,116 @@ describe('VaultExportSchema round-trip safety', () => {
     expect(parsed.cards[0].text).toBe('The ==quiet grace== of __old friends__.');
     expect(stripInlineMarkers(parsed.cards[0].text)).toBe('The quiet grace of old friends.');
     expect(parsed.stats?.totalSorted).toBe(5);
+  });
+});
+
+describe('mergeVaults with tombstones (Phase 2A)', () => {
+  const baseCard = (id: string, updatedAt: string, text = 'Quote'): Card => ({
+    id,
+    bookId: 'b1',
+    bookTitle: 'Book',
+    author: 'Author',
+    text,
+    kind: 'quote',
+    themes: [],
+    reflection: '',
+    favorite: false,
+    status: 'kept',
+    stockColor: 'cream',
+    locator: { type: 'manual' },
+    fingerprint: id,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt,
+  });
+
+  const baseVault = (overrides: Partial<VaultExport>): VaultExport => ({
+    schemaVersion: 2,
+    exportedAt: '2026-12-24T00:00:00Z',
+    books: [],
+    themes: [],
+    cards: [],
+    boards: [],
+    tombstones: [],
+    ...overrides,
+  });
+
+  it('prevents deleted cards from resurrecting and prunes dangling Tabletop refs', () => {
+    const local = baseVault({
+      cards: [baseCard('kept', '2026-12-24T10:00:00Z', 'Still here')],
+      boards: [
+        {
+          id: 'bd1',
+          title: 'Outline',
+          intro: '',
+          items: [
+            { id: 'i1', cardId: 'deleted', bridgeNote: '', order: 0 },
+            { id: 'i2', cardId: 'kept', bridgeNote: 'Bridge', order: 1 },
+          ],
+          createdAt: '2026-12-24T00:00:00Z',
+          updatedAt: '2026-12-24T10:00:00Z',
+        },
+      ],
+      tombstones: [{ id: 'deleted', kind: 'card', deletedAt: '2026-12-24T12:00:00Z' }],
+    });
+    const remote = baseVault({
+      cards: [
+        baseCard('deleted', '2026-12-24T08:00:00Z', 'Old copy'),
+        baseCard('kept', '2026-12-24T09:00:00Z', 'Older copy'),
+      ],
+    });
+
+    const merged = mergeVaults(local, remote, Date.parse('2026-12-24T13:00:00Z'));
+    expect(merged.cards.map((c) => c.id)).toEqual(['kept']);
+    expect(merged.boards[0].items.map((i) => i.cardId)).toEqual(['kept']);
+    expect(merged.boards[0].items[0].order).toBe(0);
+  });
+
+  it('lets a strictly newer edit beat an older tombstone', () => {
+    const local = baseVault({
+      tombstones: [{ id: 'c1', kind: 'card', deletedAt: '2026-12-24T08:00:00Z' }],
+    });
+    const remote = baseVault({
+      cards: [baseCard('c1', '2026-12-24T10:00:00Z', 'Revived edit')],
+    });
+    const merged = mergeVaults(local, remote, Date.parse('2026-12-24T12:00:00Z'));
+    expect(merged.cards).toHaveLength(1);
+    expect(merged.cards[0].text).toBe('Revived edit');
+  });
+});
+
+describe('buildBoardEssayMarkdown (Phase 2D)', () => {
+  it('generates clean markdown with ordered cards, bridge notes, and numbered sources', () => {
+    const cards: Card[] = [
+      {
+        id: 'c1',
+        bookId: 'b1',
+        bookTitle: 'Walden',
+        author: 'Thoreau',
+        text: 'Live ==deliberately==.',
+        kind: 'quote',
+        themes: [],
+        reflection: '',
+        favorite: true,
+        status: 'kept',
+        stockColor: 'sage',
+        locator: { type: 'manual', page: 88 },
+        fingerprint: 'f1',
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ];
+    const board: TabletopBoard = {
+      id: 'bd1',
+      title: 'On Stillness',
+      intro: 'A quiet morning reflection.',
+      items: [{ id: 'i1', cardId: 'c1', bridgeNote: 'This anchors everything.', order: 0 }],
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const md = buildBoardEssayMarkdown(board, cards);
+    expect(md).toContain('# On Stillness');
+    expect(md).toContain('> Live ==deliberately==. [1]');
+    expect(md).toContain('This anchors everything.');
+    expect(md).toContain('1. *Walden* — Thoreau (p. 88)');
   });
 });

@@ -16,6 +16,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { parseCompanionHighlightFile } from './clippingsParser';
 import { parseEpubFile } from './epubParser';
 import { extractPdfHighlights } from './pdfExtractor';
+import { autoSync } from '../sync/autoSync';
 
 type ImportMode = 'file' | 'quick' | 'guide';
 
@@ -69,7 +70,6 @@ export function ImportModal() {
         coverColor: pickCoverColor(title),
         addedAt: now,
         updatedAt: now,
-        lastImportedAt: now,
       };
     } else {
       book = {
@@ -77,7 +77,6 @@ export function ImportModal() {
         totalPages: extra?.totalPages ?? book.totalPages,
         hasLocalFile: extra?.localBlob ? true : book.hasLocalFile,
         updatedAt: now,
-        lastImportedAt: now,
       };
     }
     await db.books.put(book);
@@ -164,6 +163,7 @@ export function ImportModal() {
           audioEngine.play('celebrate');
           notify(`Imported ${newCards.length} new highlight${newCards.length === 1 ? '' : 's'} from ${book.title}!`, 'joy');
           await refresh();
+          autoSync.schedulePush();
           setOpen(false);
           setActiveTab('desk');
         } else if (result.highlights.length > 0) {
@@ -256,6 +256,7 @@ export function ImportModal() {
           audioEngine.play('celebrate');
           notify(`Imported ${newCards.length} highlight${newCards.length === 1 ? '' : 's'} into your Sorting Desk!`, 'joy');
           await refresh();
+          autoSync.schedulePush();
           setOpen(false);
           setActiveTab('desk');
         } else {

@@ -1,4 +1,4 @@
-import { AlignLeft, LayoutGrid, Plus, Search, Star, Trash2, X } from 'lucide-react';
+import { AlignLeft, LayoutGrid, Plus, Printer, Search, Star, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { audioEngine } from '../../audio/engine';
 import { HighlightLedger } from '../../components/HighlightLedger';
@@ -21,6 +21,7 @@ export function ThemesView() {
   const addTheme = useAppStore((s) => s.addTheme);
   const deleteTheme = useAppStore((s) => s.deleteTheme);
   const openBacktrack = useAppStore((s) => s.openBacktrack);
+  const openPrintModal = useAppStore((s) => s.openPrintModal);
   const moveToTrash = useAppStore((s) => s.moveToTrash);
   const settings = useAppStore((s) => s.settings);
   const updateSettings = useAppStore((s) => s.updateSettings);
@@ -101,13 +102,30 @@ export function ThemesView() {
             Color-coded stacks inspired by Robert Greene. Hover any box to remove it cleanly.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setAddingTheme((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-1.5 font-sans text-xs text-ink-soft transition-colors hover:border-accent/50 hover:text-accent"
-        >
-          <Plus className="h-3.5 w-3.5" /> New Theme Box
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={filteredCards.length === 0}
+            onClick={() => {
+              const title = selectedThemeId
+                ? `${themes.find((t) => t.id === selectedThemeId)?.name ?? 'Theme'} Cards`
+                : onlyFavorites
+                  ? 'Favorite Quotes'
+                  : 'Commonplace Selection';
+              openPrintModal({ cards: filteredCards, title });
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 font-sans text-xs text-ink-soft transition-colors hover:border-accent/50 hover:text-accent disabled:opacity-40"
+          >
+            <Printer className="h-3.5 w-3.5" /> Print 4×6
+          </button>
+          <button
+            type="button"
+            onClick={() => setAddingTheme((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-1.5 font-sans text-xs text-ink-soft transition-colors hover:border-accent/50 hover:text-accent"
+          >
+            <Plus className="h-3.5 w-3.5" /> New Theme Box
+          </button>
+        </div>
       </div>
 
       {addingTheme && (

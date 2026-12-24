@@ -1,43 +1,84 @@
-import { Bird, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
-import { useState } from 'react';
+import { Bird, CloudRain, Flame, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { AMBIENCE_META } from '../audio/ambientPlayer';
 import { audioEngine } from '../audio/engine';
-import type { SoundPack } from '../db/schema';
+import type { AmbienceTrack, SoundPack } from '../db/schema';
 import { useAppStore } from '../store/useAppStore';
+
+const TRACK_ICON: Record<Exclude<AmbienceTrack, 'off'>, ReactNode> = {
+  birds: <Bird className="h-3.5 w-3.5" />,
+  rain: <CloudRain className="h-3.5 w-3.5" />,
+  fireplace: <Flame className="h-3.5 w-3.5" />,
+};
 
 export function AudioControls() {
   const settings = useAppStore((s) => s.settings);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const [open, setOpen] = useState(false);
 
-  const toggleBirds = () => {
-    const next = !settings.birdsEnabled;
-    updateSettings({ birdsEnabled: next });
-    if (next) audioEngine.play('chink');
+  const activeTrack = settings.ambienceTrack;
+  const activeVolume =
+    activeTrack === 'off' ? 0 : settings.ambienceVolumes[activeTrack];
+
+  const selectTrack = (track: AmbienceTrack) => {
+    updateSettings({
+      ambienceTrack: track,
+      birdsEnabled: track !== 'off',
+    });
+    if (track !== 'off') audioEngine.play('plop');
+  };
+
+  const quickToggleAmbience = () => {
+    if (activeTrack === 'off') {
+      selectTrack('birds');
+    } else {
+      selectTrack('off');
+    }
+  };
+
+  const setActiveTrackVolume = (val: number) => {
+    if (activeTrack === 'off') return;
+    updateSettings({
+      ambienceVolumes: {
+        ...settings.ambienceVolumes,
+        [activeTrack]: val,
+      },
+      birdsVolume: activeTrack === 'birds' ? val : settings.birdsVolume,
+    });
   };
 
   return (
     <div className="relative flex items-center gap-1.5">
-      {/* Quick birdsong ambience button */}
+      {/* Quick ambience toggle */}
       <button
         type="button"
-        onClick={toggleBirds}
-        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-sans text-xs transition-all ${
-          settings.birdsEnabled
+        onClick={quickToggleAmbience}
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 font-sans text-xs transition-all ${
+          activeTrack !== 'off'
             ? 'border-emerald-700/35 bg-emerald-700/12 text-emerald-800 dark:border-emerald-400/35 dark:text-emerald-300'
             : 'border-border bg-card/70 text-ink-soft hover:border-accent/40 hover:text-ink'
         }`}
-        title={settings.birdsEnabled ? 'Pause birdsong' : 'Play calm birdsong ambience'}
+        title={
+          activeTrack === 'off'
+            ? 'Play Morning Garden Birds'
+            : `Playing ${AMBIENCE_META[activeTrack].label} — click to mute`
+        }
       >
-        <Bird className={`h-3.5 w-3.5 ${settings.birdsEnabled ? 'animate-pulse' : ''}`} />
-        <span className="hidden xl:inline">{settings.birdsEnabled ? 'Birds on' : 'Birds'}</span>
+        <span className={activeTrack !== 'off' ? 'animate-pulse' : ''}>
+          {activeTrack === 'off' ? <Bird className="h-3.5 w-3.5" /> : TRACK_ICON[activeTrack]}
+        </span>
+        <span className="hidden xl:inline">
+          {activeTrack === 'off' ? 'Birds' : AMBIENCE_META[activeTrack].shortLabel}
+        </span>
       </button>
 
-      {/* Sound mixer popover toggle */}
+      {/* Soundscape mixer popover */}
       <button
         type="button"
+        aria-label="Soundscape & audio settings"
         onClick={() => setOpen((o) => !o)}
         className="rounded-full border border-border bg-card/70 p-1.5 text-ink-soft transition-colors hover:border-accent/40 hover:text-ink"
-        title="Sound & ambience settings"
+        title="Soundscape & interaction sounds"
       >
         {settings.soundPack === 'silent' ? (
           <VolumeX className="h-3.5 w-3.5" />
@@ -49,6 +90,7 @@ export function AudioControls() {
       {/* Daylight / Candlelight toggle */}
       <button
         type="button"
+        aria-label={settings.themeMode === 'light' ? 'Switch to evening candlelight' : 'Switch to morning paper'}
         onClick={() =>
           updateSettings({ themeMode: settings.themeMode === 'light' ? 'dark' : 'light' })
         }
@@ -65,22 +107,55 @@ export function AudioControls() {
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-11 z-40 w-64 rounded-2xl border border-border bg-card p-4 shadow-card-hover space-y-4">
+          <div className="absolute right-0 top-11 z-40 w-72 rounded-2xl border border-border bg-card p-4 shadow-card-hover space-y-4">
             <div>
               <p className="font-hand text-xl text-ink">Quiet Soundscape</p>
-              <label className="mt-2 flex items-center justify-between font-sans text-[11px] text-ink-soft">
-                <span>Slow birds & breeze</span>
-                <span>{Math.round(settings.birdsVolume * 100)}%</span>
-              </label>
-              <input
-                type="range"
-                min={0}
-                max={0.8}
-                step={0.02}
-                value={settings.birdsVolume}
-                onChange={(e) => updateSettings({ birdsVolume: Number(e.target.value) })}
-                className="mt-1 w-full accent-[#9e5a42]"
-              />
+              <p className="font-sans text-[10px] text-ink-muted">
+                Smooth crossfade · remembers volume per track
+              </p>
+
+              <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+                {(['off', 'birds', 'rain', 'fireplace'] as AmbienceTrack[]).map((tr) => {
+                  const selected = activeTrack === tr;
+                  return (
+                    <button
+                      key={tr}
+                      type="button"
+                      onClick={() => selectTrack(tr)}
+                      className={`flex flex-col items-center gap-1 rounded-xl border py-2 font-sans text-[10px] transition-colors ${
+                        selected
+                          ? 'border-emerald-700/40 bg-emerald-700/12 text-emerald-800 dark:border-emerald-400/40 dark:text-emerald-300'
+                          : 'border-border bg-paper/60 text-ink-soft hover:border-accent/40'
+                      }`}
+                    >
+                      {tr === 'off' ? (
+                        <VolumeX className="h-3.5 w-3.5" />
+                      ) : (
+                        TRACK_ICON[tr]
+                      )}
+                      <span>{tr === 'off' ? 'Off' : AMBIENCE_META[tr].shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeTrack !== 'off' && (
+                <div className="mt-3">
+                  <label className="flex items-center justify-between font-sans text-[11px] text-ink-soft">
+                    <span>{AMBIENCE_META[activeTrack].label}</span>
+                    <span>{Math.round(activeVolume * 100)}%</span>
+                  </label>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={0.95}
+                    step={0.02}
+                    value={activeVolume}
+                    onChange={(e) => setActiveTrackVolume(Number(e.target.value))}
+                    className="mt-1 w-full accent-[#9e5a42]"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="border-t border-border pt-3">

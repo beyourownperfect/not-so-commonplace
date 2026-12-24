@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const CardStockColorSchema = z.enum([
   'cream',
@@ -52,7 +52,6 @@ export const BookSchema = z.object({
   coverColor: CardStockColorSchema.default('amber'),
   addedAt: z.string(),
   updatedAt: z.string(),
-  lastImportedAt: z.string().optional(),
 });
 export type Book = z.infer<typeof BookSchema>;
 
@@ -77,6 +76,34 @@ export const CardSchema = z.object({
 });
 export type Card = z.infer<typeof CardSchema>;
 
+export const BoardItemSchema = z.object({
+  id: z.string().min(1),
+  cardId: z.string().min(1),
+  bridgeNote: z.string().default(''),
+  order: z.number().int().nonnegative(),
+});
+export type BoardItem = z.infer<typeof BoardItemSchema>;
+
+export const TabletopBoardSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1).max(120),
+  intro: z.string().default(''),
+  items: z.array(BoardItemSchema).default([]),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type TabletopBoard = z.infer<typeof TabletopBoardSchema>;
+
+export const TombstoneKindSchema = z.enum(['card', 'theme', 'book', 'board']);
+export type TombstoneKind = z.infer<typeof TombstoneKindSchema>;
+
+export const TombstoneSchema = z.object({
+  id: z.string().min(1),
+  kind: TombstoneKindSchema,
+  deletedAt: z.string(),
+});
+export type Tombstone = z.infer<typeof TombstoneSchema>;
+
 export const QuietStatsSchema = z.object({
   id: z.literal('stats'),
   totalSorted: z.number().int().nonnegative().default(0),
@@ -89,11 +116,14 @@ export const VaultExportSchema = z.object({
   books: z.array(BookSchema),
   themes: z.array(ThemeSchema),
   cards: z.array(CardSchema),
+  boards: z.array(TabletopBoardSchema).default([]),
+  tombstones: z.array(TombstoneSchema).default([]),
   stats: QuietStatsSchema.optional(),
 });
 export type VaultExport = z.infer<typeof VaultExportSchema>;
 
 export type SoundPack = 'cozy' | 'wood' | 'silent';
+export type AmbienceTrack = 'off' | 'birds' | 'rain' | 'fireplace';
 export type CardViewMode = 'cards' | 'ledger';
 
 export interface GitHubSyncConfig {
@@ -102,13 +132,22 @@ export interface GitHubSyncConfig {
   branch: string;
   folder: string;
   token: string;
+  autoSync: boolean;
   lastSyncedAt?: string;
+}
+
+export interface AmbienceVolumes {
+  birds: number;
+  rain: number;
+  fireplace: number;
 }
 
 export interface AppSettings {
   themeMode: 'light' | 'dark';
   soundPack: SoundPack;
-  birdsEnabled: boolean;
+  ambienceTrack: AmbienceTrack;
+  ambienceVolumes: AmbienceVolumes;
+  birdsEnabled: boolean; // legacy compat mirror (true when ambienceTrack !== 'off')
   birdsVolume: number;
   sfxVolume: number;
   showRuledLines: boolean;
@@ -120,6 +159,12 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   themeMode: 'light',
   soundPack: 'cozy',
+  ambienceTrack: 'off',
+  ambienceVolumes: {
+    birds: 0.5,
+    rain: 0.4,
+    fireplace: 0.42,
+  },
   birdsEnabled: false,
   birdsVolume: 0.5,
   sfxVolume: 0.7,
@@ -132,6 +177,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     branch: 'main',
     folder: 'vault',
     token: '',
+    autoSync: false,
   },
 };
 

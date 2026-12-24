@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Cloud, Download, FileArchive, Github, Upload, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { ChevronDown, Cloud, Download, FileArchive, Github, Smartphone, Sparkles, Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../audio/engine';
 import { formatShortDate } from '../../lib/text';
 import { useAppStore } from '../../store/useAppStore';
@@ -19,6 +19,7 @@ export function SettingsModal() {
   const updateGitHubSync = useAppStore((s) => s.updateGitHubSync);
   const refresh = useAppStore((s) => s.refresh);
   const notify = useAppStore((s) => s.notify);
+  const setSyncWizardOpen = useAppStore((s) => s.setSyncWizardOpen);
   const booksCount = useAppStore((s) => s.books.length);
   const cardsCount = useAppStore((s) => s.cards.filter((c) => c.status !== 'trash').length);
   const themesCount = useAppStore((s) => s.themes.length);
@@ -26,7 +27,19 @@ export function SettingsModal() {
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [githubExpanded, setGithubExpanded] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<{
+    prompt: () => Promise<void>;
+  } | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as unknown as { prompt: () => Promise<void> });
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
 
   const handleImportJson = async (files: FileList | null) => {
     if (!files || !files[0]) return;
@@ -97,6 +110,28 @@ export function SettingsModal() {
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {/* Install App (PWA) prompt when supported */}
+            {installPrompt && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-accent/35 bg-accent-soft px-4 py-3">
+                <div className="flex items-center gap-2.5">
+                  <Smartphone className="h-4 w-4 text-accent" />
+                  <span className="font-serif text-[15px] text-ink">
+                    Install as an offline app on this device
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void installPrompt.prompt();
+                    setInstallPrompt(null);
+                  }}
+                  className="shrink-0 rounded-full bg-accent px-3.5 py-1.5 font-sans text-xs font-medium text-paper"
+                >
+                  Install
+                </button>
+              </div>
+            )}
 
             {/* Paper & Ritual Preferences */}
             <div className="space-y-3 rounded-xl border border-border bg-card p-4">
@@ -193,6 +228,29 @@ export function SettingsModal() {
 
               {githubExpanded && (
                 <div className="space-y-3 border-t border-border/70 px-4 pb-4 pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        setSyncWizardOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-3.5 py-1.5 font-sans text-xs font-medium text-accent hover:bg-accent hover:text-paper"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" /> Guided 2-Min Setup Wizard
+                    </button>
+
+                    <label className="inline-flex items-center gap-2 font-sans text-xs text-ink-soft">
+                      <input
+                        type="checkbox"
+                        checked={settings.githubSync.autoSync}
+                        onChange={(e) => updateGitHubSync({ autoSync: e.target.checked })}
+                        className="h-4 w-4 accent-[#9e5a42]"
+                      />
+                      Auto-sync
+                    </label>
+                  </div>
+
                   <p className="font-serif text-[14px] leading-relaxed text-ink-soft">
                     Commit your library as versioned JSON to a <strong>private</strong> GitHub repository so your second brain lives on the cloud forever. Your token stays strictly inside this browser.
                   </p>
