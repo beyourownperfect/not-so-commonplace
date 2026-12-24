@@ -30,7 +30,6 @@ export const SourceLocatorSchema = z.object({
   quadPoints: z.array(z.number()).optional(),
   contextBefore: z.string().optional(),
   contextAfter: z.string().optional(),
-  highlightColor: z.string().optional(),
 });
 export type SourceLocator = z.infer<typeof SourceLocatorSchema>;
 
@@ -38,7 +37,6 @@ export const ThemeSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1).max(60),
   stockColor: CardStockColorSchema.default('cream'),
-  description: z.string().max(240).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -82,8 +80,6 @@ export type Card = z.infer<typeof CardSchema>;
 export const QuietStatsSchema = z.object({
   id: z.literal('stats'),
   totalSorted: z.number().int().nonnegative().default(0),
-  currentStreak: z.number().int().nonnegative().default(0),
-  lastActiveDate: z.string().optional(),
 });
 export type QuietStats = z.infer<typeof QuietStatsSchema>;
 
@@ -101,7 +97,6 @@ export type SoundPack = 'cozy' | 'wood' | 'silent';
 export type CardViewMode = 'cards' | 'ledger';
 
 export interface GitHubSyncConfig {
-  enabled: boolean;
   owner: string;
   repo: string;
   branch: string;
@@ -132,7 +127,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cardViewMode: 'cards',
   incubationDays: 7,
   githubSync: {
-    enabled: false,
     owner: '',
     repo: 'not-so-commonplace-vault',
     branch: 'main',

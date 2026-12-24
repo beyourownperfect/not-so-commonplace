@@ -153,111 +153,114 @@ export async function extractPdfHighlights(file: File): Promise<PdfExtractionRes
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
   const doc = await loadingTask.promise;
 
-  let metaTitle = '';
-  let metaAuthor = '';
   try {
-    const meta = await doc.getMetadata();
-    const info = meta.info as Record<string, unknown> | undefined;
-    if (typeof info?.Title === 'string' && info.Title.trim()) metaTitle = info.Title.trim();
-    if (typeof info?.Author === 'string' && info.Author.trim()) metaAuthor = info.Author.trim();
-  } catch {
-    // ignore missing metadata
-  }
-
-  const highlights: ExtractedHighlight[] = [];
-  let totalTextItems = 0;
-
-  for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
-    const page = await doc.getPage(pageNum);
-    const annotations = await page.getAnnotations();
-
-    const relevant = annotations.filter((ann) => {
-      const subtype = String((ann as { subtype?: string }).subtype ?? '');
-      return subtype === 'Highlight' || subtype === 'Underline' || subtype === 'Text';
-    });
-
-    if (pageNum <= 5) {
-      const sampleText = await page.getTextContent();
-      totalTextItems += sampleText.items.length;
+    let metaTitle = '';
+    let metaAuthor = '';
+    try {
+      const meta = await doc.getMetadata();
+      const info = meta.info as Record<string, unknown> | undefined;
+      if (typeof info?.Title === 'string' && info.Title.trim()) metaTitle = info.Title.trim();
+      if (typeof info?.Author === 'string' && info.Author.trim()) metaAuthor = info.Author.trim();
+    } catch {
+      // ignore missing metadata
     }
 
-    if (relevant.length === 0) continue;
+    const highlights: ExtractedHighlight[] = [];
+    let totalTextItems = 0;
 
-    const textContent = await page.getTextContent();
-    totalTextItems += textContent.items.length;
-    const textItems: PdfTextItemLike[] = [];
-    for (const item of textContent.items) {
-      if ('str' in item && 'transform' in item) {
-        textItems.push({
-          str: item.str,
-          transform: item.transform,
-          width: item.width,
-          height: item.height,
-          hasEOL: item.hasEOL,
+    for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
+      const page = await doc.getPage(pageNum);
+      const annotations = await page.getAnnotations();
+
+      const relevant = annotations.filter((ann) => {
+        const subtype = String((ann as { subtype?: string }).subtype ?? '');
+        return subtype === 'Highlight' || subtype === 'Underline' || subtype === 'Text';
+      });
+
+      // Fetch text content at most once per page (either for highlights or scanned-PDF probe)
+      if (relevant.length === 0 && pageNum > 5) continue;
+
+      const textContent = await page.getTextContent();
+      totalTextItems += textContent.items.length;
+
+      if (relevant.length === 0) continue;
+
+      const textItems: PdfTextItemLike[] = [];
+      for (const item of textContent.items) {
+        if ('str' in item && 'transform' in item) {
+          textItems.push({
+            str: item.str,
+            transform: item.transform,
+            width: item.width,
+            height: item.height,
+            hasEOL: item.hasEOL,
+          });
+        }
+      }
+
+      for (const ann of relevant) {
+        const raw = ann as {
+          subtype?: string;
+          quadPoints?: number[];
+          rect?: number[];
+          contents?: string;
+          contentsObj?: { str?: string };
+          color?: number[];
+        };
+
+        const note = cleanHighlightText(raw.contentsObj?.str ?? raw.contents ?? '');
+        const color = mapPdfColorToStock(raw.color);
+
+        // Build quadPoints from annotation or fall back to rect box
+        let quads: number[] = [];
+        if (Array.isArray(raw.quadPoints) && raw.quadPoints.length >= 8) {
+          quads = raw.quadPoints.map(Number);
+        } else if (Array.isArray(raw.rect) && raw.rect.length === 4) {
+          const [x1, y1, x2, y2] = raw.rect.map(Number);
+          quads = [x1, y2, x2, y2, x1, y1, x2, y1];
+        }
+
+        if (raw.subtype === 'Text') {
+          if (note) {
+            highlights.push({
+              text: note,
+              note: '',
+              page: pageNum,
+              quadPoints: quads,
+              stockColor: color,
+              contextBefore: '',
+              contextAfter: '',
+            });
+          }
+          continue;
+        }
+
+        const extracted = extractTextForQuadPoints(textItems, quads);
+        const finalText = extracted.text || note;
+        if (!finalText) continue;
+
+        highlights.push({
+          text: finalText,
+          note: extracted.text ? note : '',
+          page: pageNum,
+          quadPoints: quads,
+          stockColor: color,
+          contextBefore: extracted.contextBefore,
+          contextAfter: extracted.contextAfter,
         });
       }
     }
 
-    for (const ann of relevant) {
-      const raw = ann as {
-        subtype?: string;
-        quadPoints?: number[];
-        rect?: number[];
-        contents?: string;
-        contentsObj?: { str?: string };
-        color?: number[];
-      };
-
-      const note = cleanHighlightText(raw.contentsObj?.str ?? raw.contents ?? '');
-      const color = mapPdfColorToStock(raw.color);
-
-      // Build quadPoints from annotation or fall back to rect box
-      let quads: number[] = [];
-      if (Array.isArray(raw.quadPoints) && raw.quadPoints.length >= 8) {
-        quads = raw.quadPoints.map(Number);
-      } else if (Array.isArray(raw.rect) && raw.rect.length === 4) {
-        const [x1, y1, x2, y2] = raw.rect.map(Number);
-        quads = [x1, y2, x2, y2, x1, y1, x2, y1];
-      }
-
-      if (raw.subtype === 'Text') {
-        if (note) {
-          highlights.push({
-            text: note,
-            note: '',
-            page: pageNum,
-            quadPoints: quads,
-            stockColor: color,
-            contextBefore: '',
-            contextAfter: '',
-          });
-        }
-        continue;
-      }
-
-      const extracted = extractTextForQuadPoints(textItems, quads);
-      const finalText = extracted.text || note;
-      if (!finalText) continue;
-
-      highlights.push({
-        text: finalText,
-        note: extracted.text ? note : '',
-        page: pageNum,
-        quadPoints: quads,
-        stockColor: color,
-        contextBefore: extracted.contextBefore,
-        contextAfter: extracted.contextAfter,
-      });
-    }
+    return {
+      title: metaTitle || titleFromFileName(file.name) || 'Untitled Book',
+      author: metaAuthor || 'Unknown Author',
+      totalPages: doc.numPages,
+      highlights,
+      looksScanned: totalTextItems === 0 && doc.numPages > 0,
+    };
+  } finally {
+    await doc.destroy();
   }
-
-  return {
-    title: metaTitle || titleFromFileName(file.name) || 'Untitled Book',
-    author: metaAuthor || 'Unknown Author',
-    totalPages: doc.numPages,
-    highlights,
-    looksScanned: totalTextItems === 0 && doc.numPages > 0,
-  };
 }
 
 export { pdfjsLib };

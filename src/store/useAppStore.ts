@@ -11,7 +11,7 @@ import {
   type QuietStats,
   type Theme,
 } from '../db/schema';
-import { computeFingerprint, pickCoverColor, slugify, todayIsoDate, uid } from '../lib/text';
+import { computeFingerprint, pickCoverColor, slugify, uid } from '../lib/text';
 
 export type NavTab = 'desk' | 'themes' | 'library' | 'shuffle' | 'graph' | 'trash';
 
@@ -65,6 +65,7 @@ interface AppState {
   importModalOpen: boolean;
   settingsModalOpen: boolean;
   readingBookId: string | null;
+  readingChapterIndex: number | null;
   selectedThemeFilter: string | null;
   selectedAuthorFilter: string | null;
   selectedBookFilter: string | null;
@@ -79,13 +80,13 @@ interface AppState {
   openBacktrack: (cardId: string | null) => void;
   setImportModalOpen: (open: boolean) => void;
   setSettingsModalOpen: (open: boolean) => void;
-  openBookReader: (bookId: string | null) => void;
+  openBookReader: (bookId: string | null, chapterIndex?: number) => void;
   setThemeFilter: (id: string | null) => void;
   setAuthorFilter: (author: string | null) => void;
   setBookFilter: (bookId: string | null) => void;
 
   // Mutations
-  addTheme: (name: string, stockColor?: CardStockColor, description?: string) => Promise<Theme>;
+  addTheme: (name: string, stockColor?: CardStockColor) => Promise<Theme>;
   deleteTheme: (id: string) => Promise<{ themeName: string; untaggedCount: number }>;
   skipInboxCard: (id: string) => Promise<void>;
   updateCard: (id: string, patch: Partial<Card>) => Promise<void>;
@@ -121,13 +122,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   books: [],
   themes: [],
   cards: [],
-  stats: { id: 'stats', totalSorted: 0, currentStreak: 0 },
+  stats: { id: 'stats', totalSorted: 0 },
   settings: loadSettings(),
   toasts: [],
   backtrackCardId: null,
   importModalOpen: false,
   settingsModalOpen: false,
   readingBookId: null,
+  readingChapterIndex: null,
   selectedThemeFilter: null,
   selectedAuthorFilter: null,
   selectedBookFilter: null,
@@ -164,7 +166,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       books,
       themes,
       cards,
-      stats: stats ?? { id: 'stats', totalSorted: 0, currentStreak: 0 },
+      stats: stats ?? { id: 'stats', totalSorted: 0 },
     });
   },
 
@@ -218,16 +220,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ settingsModalOpen: open });
   },
 
-  openBookReader: (bookId) => {
+  openBookReader: (bookId, chapterIndex) => {
     if (bookId) audioEngine.play('flip');
-    set({ readingBookId: bookId });
+    set({ readingBookId: bookId, readingChapterIndex: chapterIndex ?? null });
   },
 
   setThemeFilter: (id) => set({ selectedThemeFilter: id }),
   setAuthorFilter: (author) => set({ selectedAuthorFilter: author }),
   setBookFilter: (bookId) => set({ selectedBookFilter: bookId }),
 
-  addTheme: async (name, stockColor = 'cream', description = '') => {
+  addTheme: async (name, stockColor = 'cream') => {
     const trimmed = name.trim();
     const existing = get().themes.find((t) => t.name.toLowerCase() === trimmed.toLowerCase());
     if (existing) return existing;
@@ -236,7 +238,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       id: `theme_${slugify(trimmed) || uid('t')}`,
       name: trimmed,
       stockColor,
-      description: description.trim() || undefined,
       createdAt: now,
       updatedAt: now,
     };
@@ -292,16 +293,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   keepCard: async (id, patch = {}) => {
     const now = new Date().toISOString();
-    const today = todayIsoDate();
-    const prevStats = get().stats;
-
-    let nextStreak = prevStats.currentStreak || 1;
-    if (prevStats.lastActiveDate && prevStats.lastActiveDate !== today) {
-      const yesterday = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
-      nextStreak = prevStats.lastActiveDate === yesterday ? prevStats.currentStreak + 1 : 1;
-    }
-
-    const nextTotal = prevStats.totalSorted + 1;
+    const nextTotal = get().stats.totalSorted + 1;
     const milestone = nextTotal > 0 && nextTotal % 5 === 0;
 
     await db.transaction('rw', [db.cards, db.meta], async () => {
@@ -314,8 +306,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       await db.meta.put({
         id: 'stats',
         totalSorted: nextTotal,
-        currentStreak: nextStreak,
-        lastActiveDate: today,
       });
     });
 

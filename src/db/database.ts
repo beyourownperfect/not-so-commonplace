@@ -44,54 +44,12 @@ export async function seedIfEmpty(): Promise<void> {
   const eightDaysAgo = new Date(Date.now() - 8 * 86400_000).toISOString();
 
   const starterThemes: Theme[] = [
-    {
-      id: 'theme_loneliness',
-      name: 'Loneliness',
-      stockColor: 'lavender',
-      description: 'Solitude, inward quiet, and feeling apart from the crowd',
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'theme_wisdom',
-      name: 'Wisdom',
-      stockColor: 'cream',
-      description: 'Clear seeing, humility, and lessons that age well',
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'theme_courage',
-      name: 'Courage',
-      stockColor: 'amber',
-      description: 'Moving forward calmly despite uncertainty or fear',
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'theme_happiness',
-      name: 'Happiness',
-      stockColor: 'sage',
-      description: 'Contentment, gratitude, and ordinary joy',
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'theme_life',
-      name: 'Life',
-      stockColor: 'sky',
-      description: 'How to spend a brief and precious span of days',
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'theme_death',
-      name: 'Death',
-      stockColor: 'rose',
-      description: 'Impermanence as a quiet reminder to pay attention',
-      createdAt: now,
-      updatedAt: now,
-    },
+    { id: 'theme_loneliness', name: 'Loneliness', stockColor: 'lavender', createdAt: now, updatedAt: now },
+    { id: 'theme_wisdom', name: 'Wisdom', stockColor: 'cream', createdAt: now, updatedAt: now },
+    { id: 'theme_courage', name: 'Courage', stockColor: 'amber', createdAt: now, updatedAt: now },
+    { id: 'theme_happiness', name: 'Happiness', stockColor: 'sage', createdAt: now, updatedAt: now },
+    { id: 'theme_life', name: 'Life', stockColor: 'sky', createdAt: now, updatedAt: now },
+    { id: 'theme_death', name: 'Death', stockColor: 'rose', createdAt: now, updatedAt: now },
   ];
 
   const starterBooks: Book[] = [
@@ -248,7 +206,6 @@ export async function seedIfEmpty(): Promise<void> {
     await db.meta.put({
       id: 'stats',
       totalSorted: 4,
-      currentStreak: 1,
     });
   });
 

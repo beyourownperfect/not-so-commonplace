@@ -7,6 +7,7 @@ import { parseEpubFile, type ParsedEpub } from './epubParser';
 
 export function EpubReaderModal() {
   const bookId = useAppStore((s) => s.readingBookId);
+  const initialChapterIndex = useAppStore((s) => s.readingChapterIndex);
   const books = useAppStore((s) => s.books);
   const openBookReader = useAppStore((s) => s.openBookReader);
   const createManualCard = useAppStore((s) => s.createManualCard);
@@ -27,7 +28,7 @@ export function EpubReaderModal() {
   useEffect(() => {
     setEpub(null);
     setSelectedSnippet(null);
-    setChapterIdx(0);
+    setChapterIdx(initialChapterIndex ?? 0);
     if (!bookId) return;
 
     setLoading(true);
@@ -41,6 +42,9 @@ export function EpubReaderModal() {
         }
         const parsed = await parseEpubFile(local.blob, local.fileName);
         setEpub(parsed);
+        if (initialChapterIndex !== null) {
+          setChapterIdx(Math.max(0, Math.min(initialChapterIndex, parsed.chapters.length - 1)));
+        }
       } catch (err) {
         notify(err instanceof Error ? err.message : 'Could not open EPUB file.', 'warn');
         openBookReader(null);

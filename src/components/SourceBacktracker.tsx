@@ -31,9 +31,17 @@ export function SourceBacktracker() {
     setNoteDraft(card?.reflection ?? '');
   }, [card?.id, card?.reflection]);
 
+  const closeDrawer = () => {
+    if (card && noteDraft !== card.reflection) {
+      void updateCard(card.id, { reflection: noteDraft });
+    }
+    openBacktrack(null);
+  };
+
   // Load local PDF blob if stored in IndexedDB for true visual backtracking!
   useEffect(() => {
     let cancelled = false;
+    let loadedDoc: pdfjsLib.PDFDocumentProxy | null = null;
     setHasPdfBlob(false);
     pdfDocRef.current = null;
 
@@ -46,7 +54,11 @@ export function SourceBacktracker() {
       try {
         const buf = await localFile.blob.arrayBuffer();
         const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
-        if (cancelled) return;
+        if (cancelled) {
+          void doc.destroy();
+          return;
+        }
+        loadedDoc = doc;
         pdfDocRef.current = doc;
         setNumPages(doc.numPages);
         setHasPdfBlob(true);
@@ -57,6 +69,8 @@ export function SourceBacktracker() {
 
     return () => {
       cancelled = true;
+      pdfDocRef.current = null;
+      if (loadedDoc) void loadedDoc.destroy();
     };
   }, [card?.id, book?.id, book?.format, card?.locator.page]);
 
@@ -132,7 +146,7 @@ export function SourceBacktracker() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => openBacktrack(null)}
+            onClick={closeDrawer}
             className="fixed inset-0 z-50 bg-black/25 backdrop-blur-[2px]"
           />
           <motion.aside
@@ -164,7 +178,7 @@ export function SourceBacktracker() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => openBacktrack(null)}
+                  onClick={closeDrawer}
                   className="rounded-full p-2 text-ink-muted transition-colors hover:bg-accent-soft hover:text-ink"
                 >
                   <X className="h-4 w-4" />
@@ -254,8 +268,8 @@ export function SourceBacktracker() {
                 <button
                   type="button"
                   onClick={() => {
-                    openBacktrack(null);
-                    openBookReader(book.id);
+                    closeDrawer();
+                    openBookReader(book.id, card.locator.chapterIndex);
                   }}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 font-serif text-[16px] text-accent transition-colors hover:bg-accent hover:text-paper"
                 >

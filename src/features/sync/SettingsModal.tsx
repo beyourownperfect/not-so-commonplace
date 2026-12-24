@@ -44,7 +44,7 @@ export function SettingsModal() {
     setSyncStatus('Talking calmly to GitHub…');
     try {
       const res = await syncWithGitHub(settings.githubSync);
-      updateGitHubSync({ lastSyncedAt: res.syncedAt, enabled: true });
+      updateGitHubSync({ lastSyncedAt: res.syncedAt });
       await refresh();
       audioEngine.play('celebrate');
       setSyncStatus(res.message);
@@ -161,7 +161,7 @@ export function SettingsModal() {
             <div className="space-y-3 rounded-xl border border-border bg-card p-4">
               <div className="flex items-center justify-between">
                 <p className="inline-flex items-center gap-1.5 font-sans text-[10px] font-medium uppercase tracking-[0.16em] text-ink-muted">
-                  <Github className="h-3.5 w-3.5" /> Private GitHub Cloud Sync
+                  <Github className="h-3.5 w-3.5" /> Private GitHub Sync (Optional · Later)
                 </p>
                 {settings.githubSync.lastSyncedAt && (
                   <span className="font-sans text-[10px] text-emerald-700 dark:text-emerald-400">

@@ -124,8 +124,6 @@ export async function importVaultJson(rawText: string): Promise<{ books: number;
       const next: QuietStats = {
         id: 'stats',
         totalSorted: Math.max(current?.totalSorted ?? 0, parsed.stats.totalSorted),
-        currentStreak: Math.max(current?.currentStreak ?? 0, parsed.stats.currentStreak),
-        lastActiveDate: parsed.stats.lastActiveDate ?? current?.lastActiveDate,
       };
       await db.meta.put(next);
     }
