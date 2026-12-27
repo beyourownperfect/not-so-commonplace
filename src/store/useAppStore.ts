@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { audioEngine } from '../audio/engine';
-import { db, recordTombstone, seedIfEmpty } from '../db/database';
+import { db, recordTombstone } from '../db/database';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -15,12 +15,22 @@ import {
 import { autoSync, type SyncState } from '../features/sync/autoSync';
 import { computeFingerprint, pickCoverColor, slugify, uid } from '../lib/text';
 
-export type NavTab = 'desk' | 'themes' | 'library' | 'shuffle' | 'tabletop' | 'graph' | 'trash';
+export type NavTab = 'home' | 'desk' | 'themes' | 'library' | 'shuffle' | 'tabletop' | 'graph' | 'trash';
 
 export interface ToastItem {
   id: string;
   message: string;
   tone: 'calm' | 'joy' | 'warn';
+}
+
+export type ImportMode = 'file' | 'quick' | 'guide';
+
+/** What a screen is showing besides its tab. Anything left out is cleared. */
+export interface Place {
+  theme?: string | null;
+  book?: string | null;
+  author?: string | null;
+  board?: string | null;
 }
 
 const SETTINGS_KEY = 'commonplace_settings_v1';
@@ -70,6 +80,7 @@ interface AppState {
   toasts: ToastItem[];
   backtrackCardId: string | null;
   importModalOpen: boolean;
+  importMode: ImportMode;
   settingsModalOpen: boolean;
   syncWizardOpen: boolean;
   printModalOpen: boolean;
@@ -88,12 +99,13 @@ interface AppState {
   init: () => Promise<() => void>;
   refresh: () => Promise<void>;
   setActiveTab: (tab: NavTab) => void;
+  go: (tab: NavTab, place?: Place) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
   updateGitHubSync: (patch: Partial<AppSettings['githubSync']>) => void;
   notify: (message: string, tone?: ToastItem['tone']) => void;
   dismissToast: (id: string) => void;
   openBacktrack: (cardId: string | null) => void;
-  setImportModalOpen: (open: boolean) => void;
+  setImportModalOpen: (open: boolean, mode?: ImportMode) => void;
   setSettingsModalOpen: (open: boolean) => void;
   setSyncWizardOpen: (open: boolean) => void;
   openPrintModal: (opts: { cards: Card[]; title: string } | null) => void;
@@ -136,13 +148,18 @@ interface AppState {
   // Tabletop Synthesis Board mutations
   createBoard: (title: string) => Promise<TabletopBoard>;
   updateBoard: (id: string, patch: Partial<TabletopBoard>) => Promise<void>;
+  /** Changes a board from what is stored now, so two quick edits cannot undo each other. */
+  editBoard: (
+    id: string,
+    change: (board: TabletopBoard) => Partial<TabletopBoard> | null,
+  ) => Promise<void>;
   deleteBoard: (id: string) => Promise<void>;
   pinCardToBoard: (cardId: string, boardId?: string) => Promise<void>;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
-  activeTab: 'desk',
+  activeTab: 'home',
   books: [],
   themes: [],
   cards: [],
@@ -152,6 +169,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   toasts: [],
   backtrackCardId: null,
   importModalOpen: false,
+  importMode: 'file',
   settingsModalOpen: false,
   syncWizardOpen: false,
   printModalOpen: false,
@@ -183,7 +201,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     set({ settings: bootSettings });
 
-    await seedIfEmpty();
     await get().refresh();
 
     // Handle Android PWA Web Share Target (?shared_text=...&shared_title=...)
@@ -201,8 +218,8 @@ export const useAppStore = create<AppState>((set, get) => ({
           stockColor: 'cream',
           status: 'inbox',
         });
-        get().notify('Captured shared quote onto your Sorting Desk!', 'joy');
-        window.history.replaceState({}, '', window.location.pathname);
+        get().notify('Saved. It is waiting at the Desk.', 'joy');
+        window.history.replaceState({}, '', `${window.location.pathname}#/desk`);
       }
     }
 
@@ -216,7 +233,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
       onDataPulled: async () => {
         await get().refresh();
-        get().notify('Synced latest highlights from your vault.', 'calm');
+        get().notify('Your vault is up to date.', 'calm');
       },
     });
 
@@ -245,9 +262,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
-  setActiveTab: (tab) => {
+  setActiveTab: (tab) => get().go(tab),
+
+  go: (tab, place = {}) => {
     audioEngine.play('plop');
-    set({ activeTab: tab });
+    set((s) => ({
+      activeTab: tab,
+      selectedThemeFilter: place.theme ?? null,
+      selectedBookFilter: place.book ?? null,
+      selectedAuthorFilter: place.author ?? null,
+      activeBoardId: place.board ?? s.activeBoardId,
+    }));
   },
 
   updateSettings: (patch) => {
@@ -292,9 +317,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ backtrackCardId: cardId });
   },
 
-  setImportModalOpen: (open) => {
+  setImportModalOpen: (open, mode = 'file') => {
     if (open) audioEngine.play('plop');
-    set({ importModalOpen: open });
+    set(open ? { importModalOpen: true, importMode: mode } : { importModalOpen: false });
   },
 
   setSettingsModalOpen: (open) => {
@@ -422,19 +447,22 @@ export const useAppStore = create<AppState>((set, get) => ({
     const now = new Date().toISOString();
     await db.cards.update(id, { status: 'trash', deletedAt: now, updatedAt: now });
     audioEngine.play('trash');
-    get().notify('Moved to Trash Bin — recoverable anytime.');
+    get().notify('Let go. You can get it back from Trash.');
     await get().refresh();
     autoSync.schedulePush();
   },
 
   restoreFromTrash: async (id) => {
+    const card = get().cards.find((c) => c.id === id);
+    // A quote let go before it was ever filed goes back to the Desk, not onto a cover
+    const wasFiled = Boolean(card && (card.incubatedAt || card.themes.length > 0));
     await db.cards.update(id, {
-      status: 'kept',
+      status: wasFiled ? 'kept' : 'inbox',
       deletedAt: undefined,
       updatedAt: new Date().toISOString(),
     });
     audioEngine.play('chink');
-    get().notify('Restored back to your commonplace box.', 'joy');
+    get().notify(wasFiled ? 'Restored with your filed quotes.' : 'Back at the Desk.', 'joy');
     await get().refresh();
     autoSync.schedulePush();
   },
@@ -577,7 +605,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     audioEngine.play('plop');
     get().notify(
       nextHidden
-        ? `Tucked "${book.title}" out of view — bring it back anytime from Library.`
+        ? `Tucked "${book.title}" out of view — bring it back anytime from Books.`
         : `Brought "${book.title}" back into view.`,
     );
     await get().refresh();
@@ -609,6 +637,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     autoSync.schedulePush();
   },
 
+  editBoard: async (id, change) => {
+    let changed = false;
+    await db.transaction('rw', db.boards, async () => {
+      const board = await db.boards.get(id);
+      const patch = board ? change(board) : null;
+      if (!patch) return;
+      await db.boards.update(id, { ...patch, updatedAt: new Date().toISOString() });
+      changed = true;
+    });
+    if (!changed) return;
+    await get().refresh();
+    autoSync.schedulePush();
+  },
+
   deleteBoard: async (id) => {
     await db.transaction('rw', [db.boards, db.tombstones], async () => {
       await db.boards.delete(id);
@@ -626,11 +668,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       : get().boards.find((b) => b.id === get().activeBoardId) ?? get().boards[0];
 
     if (!target) {
-      target = await get().createBoard('My Reading Outline');
+      target = await get().createBoard('My first chapter');
     }
 
     if (target.items.some((i) => i.cardId === cardId)) {
-      get().notify(`Already pinned to "${target.title}".`);
+      get().notify(`Already on “${target.title}”.`);
       return;
     }
 
@@ -640,6 +682,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     ];
     await get().updateBoard(target.id, { items: nextItems });
     audioEngine.play('chink');
-    get().notify(`Pinned card to Tabletop "${target.title}".`, 'joy');
+    get().notify(`Put on “${target.title}”.`, 'joy');
   },
 }));

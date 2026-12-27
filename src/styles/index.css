@@ -3,44 +3,65 @@
 @tailwind utilities;
 
 :root {
-  --bg-paper: #f6f0e4;
-  --bg-card: #fcf8ef;
-  --ink: #2b2620;
-  --ink-soft: #52483e;
-  --ink-muted: #6f6457;
-  --rule-line: rgba(132, 160, 184, 0.28);
-  --rule-margin: rgba(196, 114, 102, 0.42);
-  --border-soft: rgba(105, 89, 71, 0.16);
-  --accent: #9e5a42;
-  --accent-soft: rgba(158, 90, 66, 0.12);
+  /* Height of the bottom bar on phones and small tablets */
+  --tabbar: calc(62px + env(safe-area-inset-bottom, 0px));
+  --bg-paper: #ffffff;
+  --bg-card: #ffffff;
+  --ink: #12302f;
+  --ink-soft: #2c4846;
+  --ink-muted: #4a6361;
+  --rule-line: rgba(18, 48, 47, 0.12);
+  --rule-margin: rgba(181, 50, 26, 0.4);
+  --border-soft: rgba(18, 48, 47, 0.3);
+  --accent: #b5321a;
+  --accent-soft: rgba(181, 50, 26, 0.1);
 
-  /* Robert Greene inspired soft archival index-card stocks */
-  --stock-cream: #fcf8ef;
-  --stock-rose: #f9ebe6;
-  --stock-sage: #ebf1e8;
-  --stock-sky: #eaf0f4;
-  --stock-lavender: #f0ecf5;
-  --stock-amber: #f9f1de;
+  --stock-cream: #fff1e6;
+  --stock-rose: #f4a79a;
+  --stock-sage: #cbe3d8;
+  --stock-sky: #a9cde6;
+  --stock-lavender: #d5c6ec;
+  --stock-amber: #f9d77e;
 }
 
 .dark {
-  --bg-paper: #191613;
-  --bg-card: #24201b;
-  --ink: #ede4d4;
-  --ink-soft: #ccc0ac;
-  --ink-muted: #a89c89;
-  --rule-line: rgba(155, 175, 195, 0.14);
-  --rule-margin: rgba(209, 123, 109, 0.34);
-  --border-soft: rgba(235, 220, 195, 0.13);
-  --accent: #d89172;
-  --accent-soft: rgba(216, 145, 114, 0.16);
+  --bg-paper: #0d2524;
+  --bg-card: #12302f;
+  --ink: #fff1e6;
+  --ink-soft: #e3ddd3;
+  --ink-muted: #b4c6c1;
+  --rule-line: rgba(255, 241, 230, 0.12);
+  --rule-margin: rgba(255, 138, 107, 0.4);
+  --border-soft: rgba(255, 241, 230, 0.32);
+  --accent: #ff8a6b;
+  --accent-soft: rgba(255, 138, 107, 0.16);
+}
 
-  --stock-cream: #24201b;
-  --stock-rose: #2c2120;
-  --stock-sage: #202721;
-  --stock-sky: #1e242a;
-  --stock-lavender: #26212b;
-  --stock-amber: #2b2419;
+/* Colored card stock and panels keep dark ink in both themes */
+.on-color,
+.stock-cream,
+.stock-rose,
+.stock-sage,
+.stock-sky,
+.stock-lavender,
+.stock-amber {
+  --bg-paper: rgba(255, 255, 255, 0.72);
+  --bg-card: #ffffff;
+  --ink: #12302f;
+  --ink-soft: #12302f;
+  --ink-muted: #2c4846;
+  --rule-line: rgba(18, 48, 47, 0.12);
+  --rule-margin: rgba(181, 50, 26, 0.4);
+  --border-soft: rgba(18, 48, 47, 0.35);
+  --accent: #7a1f14;
+  --accent-soft: rgba(122, 31, 20, 0.1);
+  color: var(--ink);
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --tabbar: 0px;
+  }
 }
 
 @layer base {
@@ -48,30 +69,69 @@
   body {
     background-color: var(--bg-paper);
     color: var(--ink);
-    font-family: 'EB Garamond', Georgia, serif;
+    font-family: 'Instrument Sans', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     min-height: 100vh;
-    transition: background-color 0.35s ease, color 0.35s ease;
   }
 
-  /* Subtle archival cotton-paper grain */
-  body::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 40;
-    opacity: 0.032;
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  /* Young Serif has one weight; do not let the browser fake others */
+  .font-hand {
+    font-weight: 400;
+    font-synthesis: none;
   }
 
-  .dark body::before {
-    opacity: 0.045;
+  :where(button, a, input, textarea, select, canvas, summary, [tabindex]):focus-visible {
+    outline: 3px solid #f9d77e;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px #12302f;
   }
 
   ::selection {
-    background: rgba(216, 155, 102, 0.3);
-    color: var(--ink);
+    background: rgba(249, 215, 126, 0.6);
+    color: #12302f;
+  }
+}
+
+@layer components {
+  .wrap {
+    @apply mx-auto w-full max-w-[1200px] px-5 sm:px-8 lg:px-10;
+  }
+  .btn {
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-[22px] text-base font-semibold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45;
+  }
+  .btn-red {
+    @apply btn bg-brick text-white;
+  }
+  .btn-dark {
+    @apply btn bg-ink text-paper;
+  }
+  .btn-sun {
+    @apply btn bg-sun text-pine;
+  }
+  .btn-line {
+    @apply btn border-2 border-ink bg-transparent text-ink;
+  }
+  .btn-text {
+    @apply inline-flex min-h-[44px] items-center gap-1.5 text-base font-semibold underline underline-offset-4 hover:opacity-80 disabled:no-underline disabled:opacity-40;
+  }
+  .field {
+    @apply block min-h-[46px] w-full border-2 border-ink bg-card px-3 text-[17px] text-ink placeholder:text-ink-muted;
+  }
+  .title-xl {
+    @apply font-hand text-[32px] leading-[1.1] sm:text-[44px];
+  }
+  .title-lg {
+    @apply font-hand text-[28px] leading-[1.15] sm:text-[36px];
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -116,15 +176,6 @@
   background-color: var(--stock-amber);
 }
 
-/* Handwritten underline squiggle */
-.hand-underline {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='10' viewBox='0 0 100 10'%3E%3Cpath d='M0 7 Q 25 2 50 6 T 100 5' fill='none' stroke='%23b5654d' stroke-width='2' stroke-linecap='round' opacity='0.55'/%3E%3C/svg%3E");
-  background-repeat: repeat-x;
-  background-position: bottom;
-  padding-bottom: 4px;
-}
-
-/* Gentle deckle paper scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -138,21 +189,6 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--ink-muted);
-}
-
-/* 3D flip card helpers */
-.perspective-1000 {
-  perspective: 1100px;
-}
-.preserve-3d {
-  transform-style: preserve-3d;
-}
-.backface-hidden {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-.rotate-y-180 {
-  transform: rotateY(180deg);
 }
 
 /* Inline quote emphasis markers (==highlight== and __underline__) */

@@ -14,13 +14,13 @@ export default defineConfig({
         name: 'Not So Commonplace',
         short_name: 'Commonplace',
         description:
-          'A calm, handwritten personal commonplace book inspired by Ryan Holiday & Robert Greene.',
+          'Collect the best quotes from what you read, say them your way, connect them, and build a chapter from them.',
         start_url: './',
         scope: './',
         display: 'standalone',
         orientation: 'any',
-        theme_color: '#f6f0e4',
-        background_color: '#f6f0e4',
+        theme_color: '#F4A79A',
+        background_color: '#F4A79A',
         icons: [
           {
             src: './pwa-192x192.png',
@@ -92,7 +92,7 @@ export default defineConfig({
         manualChunks: {
           pdfjs: ['pdfjs-dist'],
           motion: ['framer-motion'],
-          vendor: ['react', 'react-dom', 'dexie', 'zod', 'zustand', 'jszip', 'd3-force'],
+          vendor: ['react', 'react-dom', 'dexie', 'zod', 'zustand', 'jszip', 'd3-force', 'd3-zoom', 'd3-drag', 'd3-selection'],
         },
       },
     },

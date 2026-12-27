@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Printer, X } from 'lucide-react';
 import { useState } from 'react';
 import { FormattedQuote } from '../../components/FormattedQuote';
+import { authorName } from '../../lib/vault';
 import { useAppStore } from '../../store/useAppStore';
 
 type PrintLayout = '4x6' | 'a4-2up';
@@ -37,12 +38,12 @@ export function PrintModal() {
             <header className="print:hidden flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-6 py-3.5">
               <div>
                 <h2 className="font-hand text-2xl text-ink">Print Index Cards</h2>
-                <p className="font-sans text-[11px] text-ink-muted">
+                <p className="font-sans text-[14px] text-ink-muted">
                   {title} · {cards.length} card{cards.length === 1 ? '' : 's'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <div className="flex rounded-full border border-border bg-paper p-0.5 font-sans text-xs">
+                <div className="flex rounded-full border border-border bg-paper p-0.5 font-sans text-[15px]">
                   <button
                     type="button"
                     onClick={() => setLayout('4x6')}
@@ -62,28 +63,28 @@ export function PrintModal() {
                     A4 Cut-Sheet
                   </button>
                 </div>
-                <label className="inline-flex items-center gap-1.5 font-sans text-xs text-ink-soft">
+                <label className="inline-flex items-center gap-1.5 font-sans text-[15px] text-ink-soft">
                   <input
                     type="checkbox"
                     checked={showRules}
                     onChange={(e) => setShowRules(e.target.checked)}
-                    className="accent-[#9e5a42]"
+                    className="accent-[#B5321A]"
                   />
                   Ruled lines
                 </label>
-                <label className="inline-flex items-center gap-1.5 font-sans text-xs text-ink-soft">
+                <label className="inline-flex items-center gap-1.5 font-sans text-[15px] text-ink-soft">
                   <input
                     type="checkbox"
                     checked={showNotes}
                     onChange={(e) => setShowNotes(e.target.checked)}
-                    className="accent-[#9e5a42]"
+                    className="accent-[#B5321A]"
                   />
                   Notes
                 </label>
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 font-sans text-xs font-medium text-paper"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 font-sans text-[15px] font-medium text-paper"
                 >
                   <Printer className="h-3.5 w-3.5" /> Print / Save PDF
                 </button>
@@ -146,7 +147,7 @@ export function PrintModal() {
 
                       <footer className="flex items-center justify-between border-t border-[#6e5a44]/20 pt-2 font-serif text-[12.5px] text-[#52483e]">
                         <span>
-                          <em>{card.bookTitle}</em> — {card.author}
+                          {authorName(card.author)}, <em>{card.bookTitle}</em>
                         </span>
                         <span>{loc}</span>
                       </footer>

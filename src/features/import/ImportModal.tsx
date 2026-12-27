@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { BookOpen, FileText, Feather, HelpCircle, Upload, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../audio/engine';
 import { db } from '../../db/database';
 import {
@@ -12,14 +12,12 @@ import {
   type CardStockColor,
 } from '../../db/schema';
 import { computeFingerprint, pickCoverColor, uid } from '../../lib/text';
-import { useAppStore } from '../../store/useAppStore';
+import { useAppStore, type ImportMode } from '../../store/useAppStore';
 import { parseCompanionHighlightFile } from './clippingsParser';
 import { parseEpubFile } from './epubParser';
 import { extractPdfHighlights } from './pdfExtractor';
 import { findBookIdByPositions, planPdfImport } from './pdfRepair';
 import { autoSync } from '../sync/autoSync';
-
-type ImportMode = 'file' | 'quick' | 'guide';
 
 export function ImportModal() {
   const open = useAppStore((s) => s.importModalOpen);
@@ -31,7 +29,11 @@ export function ImportModal() {
   const themes = useAppStore((s) => s.themes);
   const createManualCard = useAppStore((s) => s.createManualCard);
 
+  const initialMode = useAppStore((s) => s.importMode);
   const [mode, setMode] = useState<ImportMode>('file');
+  useEffect(() => {
+    if (open) setMode(initialMode);
+  }, [open, initialMode]);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [fallbackTitle, setFallbackTitle] = useState('');
@@ -284,7 +286,7 @@ export function ImportModal() {
         if (newCards.length > 0) {
           await db.cards.bulkPut(newCards);
           audioEngine.play('celebrate');
-          notify(`Imported ${newCards.length} highlight${newCards.length === 1 ? '' : 's'} into your Sorting Desk!`, 'joy');
+          notify(`Imported ${newCards.length} highlight${newCards.length === 1 ? '' : 's'} to sort at the Desk.`, 'joy');
           await refresh();
           autoSync.schedulePush();
           setOpen(false);
@@ -318,7 +320,7 @@ export function ImportModal() {
       status: 'kept',
     });
     audioEngine.play('chink');
-    notify('Saved a new index card to your commonplace box!', 'joy');
+    notify('Saved and filed.', 'joy');
     setQText('');
     setQReflection('');
     setQPage('');
@@ -345,9 +347,9 @@ export function ImportModal() {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="font-hand text-3xl text-ink">Add to Not So Commonplace</h2>
+                <h2 className="font-hand text-3xl text-ink">Add to your commonplace book</h2>
                 <p className="mt-0.5 font-serif text-[15px] text-ink-soft">
-                  Import highlights from a book or jot down a fresh index card.
+                  Bring in the highlights from a book, or type one line.
                 </p>
               </div>
               <button
@@ -363,29 +365,29 @@ export function ImportModal() {
               <button
                 type="button"
                 onClick={() => setMode('file')}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans text-[15px] font-medium transition-colors ${
                   mode === 'file' ? 'bg-accent text-paper' : 'bg-card text-ink-soft hover:text-ink'
                 }`}
               >
-                <Upload className="h-3.5 w-3.5" /> Upload Book / Highlights
+                <Upload className="h-3.5 w-3.5" /> From a file
               </button>
               <button
                 type="button"
                 onClick={() => setMode('quick')}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans text-[15px] font-medium transition-colors ${
                   mode === 'quick' ? 'bg-accent text-paper' : 'bg-card text-ink-soft hover:text-ink'
                 }`}
               >
-                <Feather className="h-3.5 w-3.5" /> Pen a Card
+                <Feather className="h-3.5 w-3.5" /> Type a quote
               </button>
               <button
                 type="button"
                 onClick={() => setMode('guide')}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans text-[15px] font-medium transition-colors ${
                   mode === 'guide' ? 'bg-accent text-paper' : 'bg-card text-ink-soft hover:text-ink'
                 }`}
               >
-                <HelpCircle className="h-3.5 w-3.5" /> How to Highlight
+                <HelpCircle className="h-3.5 w-3.5" /> How to highlight
               </button>
             </div>
 
@@ -422,7 +424,7 @@ export function ImportModal() {
                   <p className="font-serif text-lg text-ink">
                     {busy ? 'Reading your pages…' : 'Drop a .pdf, .epub, or highlight file here'}
                   </p>
-                  <p className="mt-1 font-sans text-xs text-ink-muted">
+                  <p className="mt-1 font-sans text-[15px] text-ink-muted">
                     Adobe/Edge PDFs · Kindle HTML &amp; Clippings · ReadEra JSON · EPUB reader · Markdown
                   </p>
                 </div>
@@ -452,7 +454,7 @@ export function ImportModal() {
                     onClick={() => setMode('guide')}
                     className="underline decoration-accent/50 underline-offset-2 text-accent hover:opacity-80"
                   >
-                    See step-by-step guide →
+                    See how to highlight
                   </button>
                 </div>
 
@@ -469,18 +471,18 @@ export function ImportModal() {
                 </p>
 
                 <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
-                  <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
+                  <p className="font-sans text-[14px] font-semibold text-accent">
                     Microsoft Edge · PDFs (Laptop / Desktop)
                   </p>
                   <p>
                     1. Select text → right-click → <strong>Highlight</strong> (yellow, green, pink, or blue automatically map to card-stock colors).<br />
-                    2. Right-click the highlight → <strong>Add comment</strong> to save your marginalia note.<br />
-                    3. Press <strong>Ctrl + S</strong> to save, then drop that PDF right into the Upload tab.
+                    2. Right-click the highlight → <strong>Add comment</strong> to save your note.<br />
+                    3. Press <strong>Ctrl + S</strong> to save, then drop that PDF right into “From a file”.
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
-                  <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
+                  <p className="font-sans text-[14px] font-semibold text-accent">
                     Adobe Acrobat · PDFs
                   </p>
                   <p>
@@ -489,7 +491,7 @@ export function ImportModal() {
                 </div>
 
                 <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
-                  <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
+                  <p className="font-sans text-[14px] font-semibold text-accent">
                     Kindle App · EPUBs (Recommended)
                   </p>
                   <p>
@@ -501,11 +503,11 @@ export function ImportModal() {
                 </div>
 
                 <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
-                  <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
+                  <p className="font-sans text-[14px] font-semibold text-accent">
                     ReadEra · Phone
                   </p>
                   <p>
-                    For PDFs, make sure highlights are saved inside the PDF file before uploading. For EPUB quotes collected in ReadEra, export your ReadEra JSON backup (or share quotes into a <code>.txt</code> file) and drop it into the Upload tab.
+                    For PDFs, make sure highlights are saved inside the PDF file before uploading. For EPUB quotes collected in ReadEra, export your ReadEra JSON backup (or share quotes into a <code>.txt</code> file) and drop it into “From a file”.
                   </p>
                 </div>
 
@@ -517,9 +519,9 @@ export function ImportModal() {
                   <button
                     type="button"
                     onClick={() => setMode('file')}
-                    className="rounded-full bg-accent px-5 py-2 font-sans text-xs font-medium text-paper hover:opacity-90"
+                    className="rounded-full bg-accent px-5 py-2 font-sans text-[15px] font-medium text-paper hover:opacity-90"
                   >
-                    Ready to Upload →
+                    Choose a file
                   </button>
                 </div>
               </div>
@@ -530,7 +532,7 @@ export function ImportModal() {
                   rows={4}
                   value={qText}
                   onChange={(e) => setQText(e.target.value)}
-                  placeholder="Write a quote, a beautiful sentence, or a thought worth keeping forever…"
+                  placeholder="The line you want to keep"
                   className="w-full rounded-xl border border-border bg-card px-4 py-3 font-serif text-[17px] leading-relaxed text-ink placeholder:text-ink-muted/60 focus:border-accent focus:outline-none"
                 />
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -561,7 +563,7 @@ export function ImportModal() {
                   rows={2}
                   value={qReflection}
                   onChange={(e) => setQReflection(e.target.value)}
-                  placeholder="Marginalia / why this matters to you (optional)"
+                  placeholder="Say it your way (optional)"
                   className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 font-note text-[17px] text-ink focus:border-accent focus:outline-none"
                 />
                 <div className="flex flex-wrap gap-1.5">
@@ -573,7 +575,7 @@ export function ImportModal() {
                         setQKind(k);
                         setQStock(CARD_KIND_META[k].defaultStock);
                       }}
-                      className={`rounded-full border px-3 py-1 font-sans text-xs transition-colors ${
+                      className={`rounded-full border px-3 py-1 font-sans text-[15px] transition-colors ${
                         qKind === k
                           ? 'border-accent bg-accent-soft text-accent'
                           : 'border-border bg-card text-ink-soft hover:border-accent/40'
@@ -623,9 +625,9 @@ export function ImportModal() {
                   </div>
                   <button
                     type="submit"
-                    className="rounded-full bg-accent px-5 py-2 font-sans text-xs font-medium text-paper transition-opacity hover:opacity-90"
+                    className="rounded-full bg-accent px-5 py-2 font-sans text-[15px] font-medium text-paper transition-opacity hover:opacity-90"
                   >
-                    File Index Card
+                    File the card
                   </button>
                 </div>
               </form>

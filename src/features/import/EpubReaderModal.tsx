@@ -74,7 +74,7 @@ export function EpubReaderModal() {
       contextAfter: selectedSnippet.after,
     });
     setSelectedSnippet(null);
-    notify('Highlighted & sent to your Sorting Desk!', 'joy');
+    notify('Saved. It is waiting at the Desk.', 'joy');
   };
 
   return (
@@ -88,7 +88,7 @@ export function EpubReaderModal() {
         >
           <header className="flex items-center justify-between border-b border-border px-6 py-3.5">
             <div className="min-w-0">
-              <p className="font-sans text-[10px] uppercase tracking-[0.16em] text-ink-muted">
+              <p className="font-sans text-[14px] text-ink-muted">
                 Quiet EPUB Reader · Select any passage or click a paragraph to highlight
               </p>
               <h2 className="truncate font-serif text-xl font-medium text-ink">
@@ -98,7 +98,7 @@ export function EpubReaderModal() {
             </div>
             <div className="flex items-center gap-2">
               {epub && (
-                <div className="flex items-center gap-1.5 font-sans text-xs text-ink-soft">
+                <div className="flex items-center gap-1.5 font-sans text-[15px] text-ink-soft">
                   <button
                     type="button"
                     disabled={chapterIdx <= 0}
@@ -206,14 +206,14 @@ export function EpubReaderModal() {
                   <button
                     type="button"
                     onClick={() => setSelectedSnippet(null)}
-                    className="rounded-full px-3 py-1.5 font-sans text-xs text-ink-muted hover:text-ink"
+                    className="rounded-full px-3 py-1.5 font-sans text-[15px] text-ink-muted hover:text-ink"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleSaveHighlight()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 font-sans text-xs font-medium text-paper hover:opacity-90"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 font-sans text-[15px] font-medium text-paper hover:opacity-90"
                   >
                     <Highlighter className="h-3.5 w-3.5" /> Capture Highlight
                   </button>

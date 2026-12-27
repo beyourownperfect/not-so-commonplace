@@ -72,11 +72,6 @@ export async function computeFingerprint(bookTitle: string, text: string): Promi
   return `fnv_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-export function daysSince(isoDate: string): number {
-  const diffMs = Date.now() - new Date(isoDate).getTime();
-  return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
-}
-
 export function formatShortDate(isoDate: string): string {
   const d = new Date(isoDate);
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });

@@ -1,386 +1,321 @@
-import { AlignLeft, LayoutGrid, Plus, Printer, Search, Star, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { audioEngine } from '../../audio/engine';
-import { HighlightLedger } from '../../components/HighlightLedger';
-import { IndexCard } from '../../components/IndexCard';
+import { Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { themeArt } from '../../art/covers';
+import { Cover } from '../../components/Cover';
+import { FormattedQuote } from '../../components/FormattedQuote';
+import { QuoteEntry, ShowMore } from '../../components/QuoteEntry';
+import { CARD_KIND_META, type CardKind, type Theme } from '../../db/schema';
+import { pickCoverColor } from '../../lib/text';
 import {
-  CARD_KIND_META,
-  STOCK_COLOR_META,
-  type CardKind,
-  type CardStockColor,
-} from '../../db/schema';
+  count,
+  inReadingOrder,
+  sourceLine,
+  suggestForTheme,
+  themesByCount,
+  visibleCards,
+} from '../../lib/vault';
 import { useAppStore } from '../../store/useAppStore';
+import { CoverGrid } from '../home/HomeView';
 
-const PAGE_SIZE = 24;
+const PAGE = 20;
 
 export function ThemesView() {
+  const themes = useAppStore((s) => s.themes);
+  const themeId = useAppStore((s) => s.selectedThemeFilter);
+  const theme = themes.find((t) => t.id === themeId);
+  return theme ? <ThemePage key={theme.id} theme={theme} /> : <AllCovers />;
+}
+
+function AllCovers() {
   const cards = useAppStore((s) => s.cards);
   const books = useAppStore((s) => s.books);
   const themes = useAppStore((s) => s.themes);
-  const selectedThemeId = useAppStore((s) => s.selectedThemeFilter);
-  const setThemeFilter = useAppStore((s) => s.setThemeFilter);
   const addTheme = useAppStore((s) => s.addTheme);
-  const deleteTheme = useAppStore((s) => s.deleteTheme);
-  const openBacktrack = useAppStore((s) => s.openBacktrack);
   const openPrintModal = useAppStore((s) => s.openPrintModal);
-  const moveToTrash = useAppStore((s) => s.moveToTrash);
-  const settings = useAppStore((s) => s.settings);
-  const updateSettings = useAppStore((s) => s.updateSettings);
-
+  const [name, setName] = useState('');
   const [query, setQuery] = useState('');
-  const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [kindFilter, setKindFilter] = useState<CardKind | 'all'>('all');
-  const [addingTheme, setAddingTheme] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newColor, setNewColor] = useState<CardStockColor>('sage');
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [kind, setKind] = useState<CardKind | 'all'>('all');
+  const [favorites, setFavorites] = useState(false);
+  const [shown, setShown] = useState(PAGE);
 
-  const hiddenBookIds = useMemo(
-    () => new Set(books.filter((b) => b.hidden).map((b) => b.id)),
-    [books],
+  const q = query.trim().toLowerCase();
+  const searching = Boolean(q) || favorites || kind !== 'all';
+  const found = useMemo(() => {
+    if (!searching) return [];
+    return visibleCards(cards, books)
+      .filter((c) => {
+        if (favorites && !c.favorite) return false;
+        if (kind !== 'all' && (c.kind !== kind || c.status !== 'kept')) return false;
+        return `${c.text} ${c.author} ${c.bookTitle} ${c.reflection}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => Number(b.status === 'kept') - Number(a.status === 'kept') || inReadingOrder(a, b));
+  }, [cards, books, q, searching, favorites, kind]);
+
+  return (
+    <section className="wrap flex flex-col gap-8 pb-14 pt-4">
+      <h1 className="title-xl">Your covers</h1>
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+        <label className="w-full max-w-[420px] text-base font-semibold">
+          Find a quote
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setShown(PAGE);
+            }}
+            placeholder="A word, an author or a book"
+            className="field mt-1.5 font-normal"
+          />
+        </label>
+        <label className="text-base font-semibold">
+          What I like about it
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as CardKind | 'all')}
+            className="field mt-1.5 font-normal"
+          >
+            <option value="all">Anything</option>
+            {(Object.keys(CARD_KIND_META) as CardKind[]).map((k) => (
+              <option key={k} value={k}>
+                {CARD_KIND_META[k].shortLabel}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-h-[46px] items-center gap-2.5 text-base font-semibold">
+          <input
+            type="checkbox"
+            checked={favorites}
+            onChange={(e) => setFavorites(e.target.checked)}
+            className="h-5 w-5 accent-[#B5321A]"
+          />
+          Favorites only
+        </label>
+      </div>
+
+      {searching ? (
+        <div className="flex max-w-[820px] flex-col gap-9">
+          <div className="flex flex-wrap items-center justify-between gap-x-6">
+            <p role="status" className="text-[18px] font-bold">
+              {found.length === 0 ? 'No quote matches that.' : `${count(found.length, 'quote')} found`}
+            </p>
+            {found.length > 0 && (
+              <button
+                type="button"
+                onClick={() => openPrintModal({ cards: found, title: 'Quotes' })}
+                className="btn-text"
+              >
+                Print these cards
+              </button>
+            )}
+          </div>
+          {found.slice(0, shown).map((c) => (
+            <QuoteEntry key={c.id} card={c} themes={themes} />
+          ))}
+          <ShowMore shown={shown} total={found.length} step={PAGE} onMore={() => setShown((n) => n + PAGE)} />
+        </div>
+      ) : (
+        <>
+          {themes.length > 0 ? (
+            <CoverGrid />
+          ) : (
+            <p className="max-w-[560px] text-[18px] leading-normal">
+              Each theme you file quotes under gets a cover here. Name your first one.
+            </p>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!name.trim()) return;
+              void addTheme(name, pickCoverColor(name));
+              setName('');
+            }}
+            className="flex max-w-[460px] items-end gap-3"
+          >
+            <label className="flex-1 text-base font-semibold">
+              Start a new cover
+              <input
+                type="text"
+                value={name}
+                maxLength={60}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Patience"
+                className="field mt-1.5 font-normal"
+              />
+            </label>
+            <button type="submit" disabled={!name.trim()} className="btn-dark">
+              <Plus aria-hidden="true" className="h-4 w-4" /> Add
+            </button>
+          </form>
+        </>
+      )}
+    </section>
   );
+}
 
-  const keptCards = useMemo(
-    () => cards.filter((c) => c.status === 'kept' && !hiddenBookIds.has(c.bookId)),
-    [cards, hiddenBookIds],
+function ThemePage({ theme }: { theme: Theme }) {
+  const cards = useAppStore((s) => s.cards);
+  const books = useAppStore((s) => s.books);
+  const themes = useAppStore((s) => s.themes);
+  const boards = useAppStore((s) => s.boards);
+  const go = useAppStore((s) => s.go);
+  const updateCard = useAppStore((s) => s.updateCard);
+  const createBoard = useAppStore((s) => s.createBoard);
+  const editBoard = useAppStore((s) => s.editBoard);
+  const deleteTheme = useAppStore((s) => s.deleteTheme);
+  const openPrintModal = useAppStore((s) => s.openPrintModal);
+  const [shown, setShown] = useState(PAGE);
+
+  const visible = useMemo(() => visibleCards(cards, books), [cards, books]);
+  const here = useMemo(
+    () => visible.filter((c) => c.themes.includes(theme.id)).sort(inReadingOrder),
+    [visible, theme.id],
   );
+  const filed = here.filter((c) => c.status === 'kept');
+  const waiting = here.length - filed.length;
+  const suggested = useMemo(() => suggestForTheme(theme, visible), [theme, visible]);
+  const touching = themesByCount(themes.filter((t) => t.id !== theme.id), filed)
+    .filter((t) => t.count > 0)
+    .slice(0, 4);
 
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [selectedThemeId, onlyFavorites, kindFilter, query]);
+  const boardTitle = `On ${theme.name}`;
+  const board = boards.find((b) => b.title === boardTitle);
 
-  const themeStats = useMemo(() => {
-    const map = new Map<string, { count: number; totalTagged: number; colors: CardStockColor[] }>();
-    for (const c of cards) {
-      if (c.status === 'trash' || hiddenBookIds.has(c.bookId)) continue;
-      for (const tid of c.themes) {
-        const entry = map.get(tid) ?? { count: 0, totalTagged: 0, colors: [] };
-        entry.totalTagged += 1;
-        if (c.status === 'kept') {
-          entry.count += 1;
-          entry.colors.push(c.stockColor);
-        }
-        map.set(tid, entry);
-      }
-    }
-    return map;
-  }, [cards, hiddenBookIds]);
-
-  const filteredCards = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return keptCards.filter((c) => {
-      if (selectedThemeId && !c.themes.includes(selectedThemeId)) return false;
-      if (onlyFavorites && !c.favorite) return false;
-      if (kindFilter !== 'all' && c.kind !== kindFilter) return false;
-      if (q) {
-        const hay = `${c.text} ${c.author} ${c.bookTitle} ${c.reflection}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [keptCards, selectedThemeId, onlyFavorites, kindFilter, query]);
-
-  const shownCards = filteredCards.slice(0, visibleCount);
-  const remaining = Math.max(0, filteredCards.length - shownCards.length);
-
-  const handleCreateTheme = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim()) return;
-    await addTheme(newName, newColor);
-    setNewName('');
-    setAddingTheme(false);
+  const toTabletop = async () => {
+    if (board) return go('tabletop', { board: board.id });
+    const made = await createBoard(boardTitle);
+    await editBoard(made.id, () => ({
+      items: filed.slice(0, 12).map((c, order) => ({
+        id: `bi_${made.id}_${order}`,
+        cardId: c.id,
+        bridgeNote: '',
+        order,
+      })),
+    }));
+    go('tabletop', { board: made.id });
   };
 
-  const handleDeleteTheme = (themeId: string, themeName: string) => {
-    const tagged = themeStats.get(themeId)?.totalTagged ?? 0;
-    const msg =
-      tagged > 0
-        ? `Delete theme "${themeName}"?\n\nIt will be untagged from ${tagged} highlight${tagged === 1 ? '' : 's'} across your Desk, Library, Graph, and Shuffle views.\nYour quotes themselves will NOT be deleted.`
-        : `Delete empty theme "${themeName}"?`;
-    if (window.confirm(msg)) {
-      void deleteTheme(themeId);
-    }
+  const remove = () => {
+    const tail =
+      here.length > 0
+        ? ` ${count(here.length, 'quote')} will lose this theme. The quotes themselves stay.`
+        : '';
+    if (window.confirm(`Delete the ${theme.name} cover?${tail}`)) void deleteTheme(theme.id);
   };
 
   return (
-    <section className="space-y-8 py-2">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 className="font-hand text-4xl text-ink">Theme Boxes</h2>
-          <p className="font-serif text-[16px] text-ink-soft">
-            Color-coded stacks inspired by Robert Greene. Hover any box to remove it cleanly.
-          </p>
+    <>
+      <div className="wrap flex flex-col gap-x-16 gap-y-8 pb-14 pt-2 md:flex-row">
+        <div className="flex w-full shrink-0 flex-col gap-4 md:w-[36%] md:max-w-[400px]">
+          <h1>
+            <Cover
+              art={themeArt(theme.name)}
+              title={theme.name}
+              size="lg"
+              ratio="aspect-[4/3] sm:aspect-[16/9] md:aspect-[3/4]"
+            />
+          </h1>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+            <button
+              type="button"
+              disabled={filed.length === 0 && !board}
+              onClick={() => void toTabletop()}
+              className="btn-red"
+            >
+              {board ? 'Open its Tabletop' : 'Lay these on the Tabletop'}
+            </button>
+            <button
+              type="button"
+              disabled={filed.length === 0}
+              onClick={() => openPrintModal({ cards: filed, title: theme.name })}
+              className="btn-text"
+            >
+              Print the cards
+            </button>
+            <button type="button" onClick={remove} className="btn-text">
+              Delete this cover
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={filteredCards.length === 0}
-            onClick={() => {
-              const title = selectedThemeId
-                ? `${themes.find((t) => t.id === selectedThemeId)?.name ?? 'Theme'} Cards`
-                : onlyFavorites
-                  ? 'Favorite Quotes'
-                  : 'Commonplace Selection';
-              openPrintModal({ cards: filteredCards, title });
-            }}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 font-sans text-xs text-ink-soft transition-colors hover:border-accent/50 hover:text-accent disabled:opacity-40"
-          >
-            <Printer className="h-3.5 w-3.5" /> Print 4×6
-          </button>
-          <button
-            type="button"
-            onClick={() => setAddingTheme((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-1.5 font-sans text-xs text-ink-soft transition-colors hover:border-accent/50 hover:text-accent"
-          >
-            <Plus className="h-3.5 w-3.5" /> New Theme Box
-          </button>
+
+        <div className="flex min-w-0 flex-1 flex-col gap-11">
+          <p className="text-[18px] leading-normal">
+            {filed.length > 0
+              ? `${count(filed.length, 'quote')} from ${count(new Set(filed.map((c) => c.bookId)).size, 'book')}, ready for when you write about ${theme.name}.`
+              : `Nothing is filed on ${theme.name} yet. Pick this theme at the Desk and the quote lands here.`}
+            {waiting > 0 && ` ${count(waiting, 'more is', 'more are')} waiting at the Desk.`}
+          </p>
+          {filed.slice(0, shown).map((c) => (
+            <QuoteEntry key={c.id} card={c} themes={themes} except={theme.id} />
+          ))}
+          <ShowMore shown={shown} total={filed.length} step={PAGE} onMore={() => setShown((n) => n + PAGE)} />
+
+          {suggested.length > 0 && (
+            <section className="on-color flex flex-col gap-5 bg-mint p-6">
+              <h2 className="font-hand text-[24px]">These may belong here too</h2>
+              {suggested.map((c) => (
+                <div key={c.id} className="flex flex-wrap items-center justify-between gap-x-7 gap-y-3">
+                  <div className="min-w-0 flex-[1_1_300px]">
+                    <p className="mb-1.5 line-clamp-6 font-hand text-[19px] leading-[1.4]">
+                      <FormattedQuote text={c.text} />
+                    </p>
+                    <p className="text-base">
+                      {sourceLine(c)}
+                      {c.status === 'inbox' && '. Waiting at the Desk'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void updateCard(c.id, { themes: [...c.themes, theme.id] })}
+                    className="btn-dark"
+                  >
+                    Add to {theme.name}
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
         </div>
       </div>
 
-      {addingTheme && (
-        <form
-          onSubmit={(e) => void handleCreateTheme(e)}
-          className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-card"
-        >
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Theme name (e.g., Solitude, Craft, Patience…)"
-            className="min-w-[200px] flex-1 rounded-xl border border-border bg-paper px-3.5 py-2 font-note text-lg text-ink focus:border-accent focus:outline-none"
-          />
-          <div className="flex items-center gap-1.5">
-            {(Object.keys(STOCK_COLOR_META) as CardStockColor[]).map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setNewColor(c)}
-                style={{ backgroundColor: STOCK_COLOR_META[c].swatch }}
-                className={`h-5 w-5 rounded-full border ${
-                  newColor === c ? 'scale-125 border-ink ring-2 ring-accent/30' : 'border-border'
-                }`}
-              />
-            ))}
-          </div>
-          <button
-            type="submit"
-            className="rounded-full bg-accent px-4 py-2 font-sans text-xs font-medium text-paper"
-          >
-            Add Box
-          </button>
-        </form>
-      )}
-
-      {/* Index card box grid */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {themes.map((t) => {
-          const stat = themeStats.get(t.id) ?? { count: 0, totalTagged: 0, colors: [] };
-          const active = selectedThemeId === t.id;
-          return (
-            <div
-              key={t.id}
-              className={`group relative rounded-xl border p-3.5 text-left transition-all stock-${t.stockColor} ${
-                active
-                  ? 'border-accent ring-2 ring-accent/25 shadow-card-hover -translate-y-0.5'
-                  : 'border-border shadow-stack hover:-translate-y-0.5 hover:border-accent/40'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.play('plop');
-                  setThemeFilter(active ? null : t.id);
-                }}
-                className="block w-full text-left"
-              >
-                <div className="flex items-baseline justify-between gap-2 pr-4">
-                  <span className="truncate font-hand text-[24px] leading-tight text-ink">
-                    {t.name}
-                  </span>
-                  <span className="font-sans text-[11px] font-medium text-ink-muted">{stat.count}</span>
-                </div>
-                <div className="mt-2.5 flex min-h-[10px] items-center gap-1">
-                  {stat.colors.slice(0, 7).map((col, idx) => (
-                    <span
-                      key={idx}
-                      style={{
-                        backgroundColor:
-                          settings.themeMode === 'dark'
-                            ? STOCK_COLOR_META[col].darkSwatch
-                            : STOCK_COLOR_META[col].swatch,
-                      }}
-                      className="h-2.5 w-2.5 rounded-full border border-black/20 dark:border-white/25"
-                    />
-                  ))}
-                </div>
-              </button>
-
-              {/* Delete any theme cleanly (starter or custom) */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleDeleteTheme(t.id, t.name);
-                }}
-                className={`absolute right-1.5 top-1.5 rounded-full p-1 text-ink-muted transition-all hover:bg-rose-500/15 hover:text-rose-700 dark:hover:text-rose-400 ${
-                  active ? 'opacity-80 hover:opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
-                }`}
-                title={`Delete "${t.name}" theme`}
-              >
-                <Trash2 className="h-3 w-3" />
+      {touching.length > 0 && (
+        <section className="on-color bg-sun">
+          <div className="wrap flex flex-col gap-5 pb-12 pt-9">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-7">
+              <h2 className="title-lg">{theme.name} also touches</h2>
+              <button type="button" onClick={() => go('graph', { theme: theme.id })} className="btn-text">
+                See it in the graph
               </button>
             </div>
-          );
-        })}
-      </div>
-
-      {/* Calm search, filter & view-density row */}
-      <div className="flex flex-wrap items-center gap-2.5 border-y border-border py-3">
-        <div className="relative min-w-[200px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search quotes, authors, books, or notes…"
-            className="w-full rounded-full border border-border bg-card py-1.5 pl-9 pr-4 font-serif text-[15px] text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            audioEngine.play('plop');
-            setOnlyFavorites((v) => !v);
-          }}
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-sans text-xs transition-colors ${
-            onlyFavorites
-              ? 'border-amber-500/50 bg-amber-400/20 text-amber-800 dark:text-amber-300'
-              : 'border-border bg-card text-ink-soft hover:border-accent/40'
-          }`}
-        >
-          <Star className={`h-3.5 w-3.5 ${onlyFavorites ? 'fill-current' : ''}`} /> Favorites
-        </button>
-
-        <select
-          value={kindFilter}
-          onChange={(e) => setKindFilter(e.target.value as CardKind | 'all')}
-          className="rounded-full border border-border bg-card px-3 py-1.5 font-sans text-xs text-ink-soft focus:border-accent focus:outline-none"
-        >
-          <option value="all">All kinds</option>
-          {(Object.keys(CARD_KIND_META) as CardKind[]).map((k) => (
-            <option key={k} value={k}>
-              {CARD_KIND_META[k].label}
-            </option>
-          ))}
-        </select>
-
-        {/* Cards vs Calm Reading Ledger toggle */}
-        <div className="flex rounded-full border border-border bg-card p-0.5">
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.play('plop');
-              updateSettings({ cardViewMode: 'cards' });
-            }}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-sans text-[11px] transition-colors ${
-              settings.cardViewMode === 'cards' ? 'bg-accent text-paper' : 'text-ink-soft hover:text-ink'
-            }`}
-            title="4×6 Index Cards view"
-          >
-            <LayoutGrid className="h-3 w-3" /> Cards
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.play('plop');
-              updateSettings({ cardViewMode: 'ledger' });
-            }}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-sans text-[11px] transition-colors ${
-              settings.cardViewMode === 'ledger' ? 'bg-accent text-paper' : 'text-ink-soft hover:text-ink'
-            }`}
-            title="Calm Reading List view (best for many highlights)"
-          >
-            <AlignLeft className="h-3 w-3" /> List
-          </button>
-        </div>
-
-        {selectedThemeId && (
-          <button
-            type="button"
-            onClick={() => setThemeFilter(null)}
-            className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-3 py-1.5 font-sans text-xs text-accent"
-          >
-            {themes.find((t) => t.id === selectedThemeId)?.name}
-            <X className="h-3 w-3" />
-          </button>
-        )}
-      </div>
-
-      {/* Results summary when many highlights exist */}
-      {filteredCards.length > 0 && (
-        <p className="font-sans text-[11px] text-ink-muted">
-          Showing {shownCards.length} of {filteredCards.length} highlight
-          {filteredCards.length === 1 ? '' : 's'}
-          {filteredCards.length > 16 && settings.cardViewMode === 'cards'
-            ? ' · Tip: switch to List view for effortless scrolling.'
-            : ''}
-        </p>
+            <div className="grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
+              {touching.map(({ theme: t, count: n }) => {
+                const shared = filed.find((c) => c.themes.includes(t.id));
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => go('themes', { theme: t.id })}
+                    className="flex items-start gap-4 text-left"
+                  >
+                    <span className="w-[92px] shrink-0">
+                      <Cover art={themeArt(t.name)} title={t.name} size="sm" />
+                    </span>
+                    <span className="flex min-w-0 flex-col gap-1.5">
+                      <span className="text-base font-bold">Shares {count(n, 'quote')}</span>
+                      {shared && (
+                        <span className="line-clamp-4 text-base leading-snug">
+                          <FormattedQuote text={shared.text} />
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
       )}
-
-      {/* Ruled index card wall OR airy calm reading ledger */}
-      {filteredCards.length === 0 ? (
-        <p className="py-16 text-center font-hand text-2xl text-ink-muted">
-          No index cards match this filter yet.
-        </p>
-      ) : settings.cardViewMode === 'ledger' ? (
-        <HighlightLedger
-          cards={shownCards}
-          themes={themes}
-          onOpenSource={(c) => openBacktrack(c.id)}
-          onThemeClick={(tid) => setThemeFilter(tid)}
-          onDelete={(c) => void moveToTrash(c.id)}
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {shownCards.map((card) => (
-            <IndexCard
-              key={card.id}
-              card={card}
-              themes={themes}
-              compact
-              onOpenSource={(c) => openBacktrack(c.id)}
-              onThemeClick={(tid) => setThemeFilter(tid)}
-              onDelete={(c) => void moveToTrash(c.id)}
-            />
-          ))}
-        </div>
-      )}
-
-      {remaining > 0 && (
-        <div className="flex items-center justify-center gap-3 pt-2">
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.play('plop');
-              setVisibleCount((v) => v + PAGE_SIZE);
-            }}
-            className="rounded-full border border-border bg-card px-5 py-2 font-sans text-xs text-ink-soft hover:border-accent/50 hover:text-ink"
-          >
-            Show {Math.min(PAGE_SIZE, remaining)} more ({remaining} left)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.play('plop');
-              setVisibleCount(filteredCards.length);
-            }}
-            className="font-sans text-xs text-ink-muted hover:text-accent"
-          >
-            Show all
-          </button>
-        </div>
-      )}
-    </section>
+    </>
   );
 }
