@@ -7,7 +7,7 @@ A digital commonplace book, kept the way Robert Greene and Ryan Holiday keep the
 1. **Collect.** Drop in a PDF and its highlights come out with their page numbers. Kindle clippings and notebooks, KOReader and ReadEra exports, EPUB books (read and highlight inside the app) and plain text work too.
 2. **Say it your way.** The Desk shows ten quotes at a time. Choose what you like about each one, write it in your own words, pick its themes and card color, and file it.
 3. **Connect.** Every theme has a drawn cover with its quotes, and quotes that may belong there. Books keeps them by book, in reading order. The graph shows themes, books, authors and quotes as linked dots.
-4. **Write the chapter.** Lay cards on the Tabletop, put them in order, write the thought between each pair, and export the chapter with its sources.
+4. **Write the chapter.** On the Tabletop, say in one sentence what the chapter is about, put cards in order, and write beside them: your own words on each quote, and the thought that carries you to the next. Export the chapter with its sources.
 
 ## Where your quotes live
 

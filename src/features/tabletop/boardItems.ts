@@ -1,4 +1,5 @@
-import type { BoardItem, TabletopBoard } from '../../db/schema';
+import type { BoardItem, Card, TabletopBoard } from '../../db/schema';
+import { isOwnThought } from '../../lib/vault';
 
 type BoardText = Pick<TabletopBoard, 'intro' | 'items'>;
 
@@ -43,4 +44,38 @@ export function movedNotes(before: BoardItem[], after: BoardItem[], known: Moved
     if (meant !== now.get(item.id)) moved[item.id] = meant;
   }
   return moved;
+}
+
+export interface Entry {
+  item: BoardItem;
+  card: Card;
+}
+
+/** Something the chapter still needs from the reader. `field` is the id of the box to write it in. */
+export interface Gap {
+  kind: 'claim' | 'words' | 'join';
+  field: string;
+}
+
+export const fieldId = (kind: Gap['kind'], itemId = '') => `chapter-${kind}${itemId && `-${itemId}`}`;
+
+/** What is still to write, from the top of the chapter down. The closing thought is up to the reader. */
+export function chapterGaps(claim: string, entries: Entry[]): Gap[] {
+  const gaps: Gap[] = claim.trim() ? [] : [{ kind: 'claim', field: fieldId('claim') }];
+  entries.forEach(({ item, card }, i) => {
+    if (!isOwnThought(card) && !card.reflection.trim()) {
+      gaps.push({ kind: 'words', field: fieldId('words', item.id) });
+    }
+    if (i < entries.length - 1 && !item.bridgeNote.trim()) {
+      gaps.push({ kind: 'join', field: fieldId('join', item.id) });
+    }
+  });
+  return gaps;
+}
+
+/** Enough of a card to know which one is meant. */
+export function firstWords(card: Card): string {
+  const words = card.text.replace(/==|__/g, '').trim().split(/\s+/);
+  const start = words.slice(0, 5).join(' ').replace(/[\s.,;:!?…]+$/, '');
+  return words.length > 5 ? `${start}…` : start;
 }

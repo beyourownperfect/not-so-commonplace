@@ -98,3 +98,20 @@ export function mapPdfColorToStock(rgb?: number[]): CardStockColor {
   if (b > r && b >= g && b > 0.55) return r > 0.55 ? 'lavender' : 'sky'; // purple / blue
   return 'cream';
 }
+
+/** Two versions of the reader's own words. Neither is dropped unless the other contains it. */
+export function bothNotes(stored: string, typed: string): string {
+  if (stored.includes(typed.trim())) return stored;
+  if (typed.includes(stored.trim())) return typed;
+  return `${stored.trimEnd()}\n\n${typed}`;
+}
+
+/**
+ * What to store when a text typed over `from` is saved. If the stored text has changed since, as
+ * when a sync arrives while the reader types, the new words are kept beside the change.
+ */
+export function laidOver(stored: string, from: string, typed: string): string {
+  if (stored === from) return typed;
+  if (from.trim() && stored.includes(from)) return stored.replace(from, () => typed);
+  return bothNotes(stored, typed);
+}
