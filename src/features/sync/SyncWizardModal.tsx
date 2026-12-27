@@ -87,7 +87,7 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
             </div>
 
             {/* Quiet 3-step indicator */}
-            <div className="flex items-center gap-2 font-sans text-[11px]">
+            <div className="flex items-center gap-2 font-sans text-[14px]">
               {[1, 2, 3].map((n) => (
                 <button
                   key={n}
@@ -119,7 +119,7 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
                   href="https://github.com/new?name=not-so-commonplace-vault&visibility=private"
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-4 py-2 font-sans text-xs font-medium text-accent hover:bg-accent hover:text-paper"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-4 py-2 font-sans text-[15px] font-medium text-accent hover:bg-accent hover:text-paper"
                 >
                   Open GitHub New Repo <ExternalLink className="h-3.5 w-3.5" />
                 </a>
@@ -129,21 +129,21 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
                     value={cfg.owner}
                     onChange={(e) => updateGitHubSync({ owner: e.target.value })}
                     placeholder="GitHub username"
-                    className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                    className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
                   />
                   <input
                     type="text"
                     value={cfg.repo}
                     onChange={(e) => updateGitHubSync({ repo: e.target.value })}
                     placeholder="not-so-commonplace-vault"
-                    className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                    className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
                   />
                 </div>
                 <div className="flex justify-end">
                   <button
                     type="button"
                     onClick={() => setStep(2)}
-                    className="inline-flex items-center gap-1 rounded-full bg-accent px-5 py-2 font-sans text-xs font-medium text-paper"
+                    className="inline-flex items-center gap-1 rounded-full bg-accent px-5 py-2 font-sans text-[15px] font-medium text-paper"
                   >
                     Next <ChevronRight className="h-3.5 w-3.5" />
                   </button>
@@ -163,7 +163,7 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
                   href="https://github.com/settings/personal-access-tokens/new"
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-4 py-2 font-sans text-xs font-medium text-accent hover:bg-accent hover:text-paper"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-4 py-2 font-sans text-[15px] font-medium text-accent hover:bg-accent hover:text-paper"
                 >
                   Open GitHub Token Page <ExternalLink className="h-3.5 w-3.5" />
                 </a>
@@ -172,20 +172,20 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
                   value={cfg.token}
                   onChange={(e) => updateGitHubSync({ token: e.target.value })}
                   placeholder="github_pat_…"
-                  className="w-full rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                  className="w-full rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
                 />
                 <div className="flex justify-between">
                   <button
                     type="button"
                     onClick={() => setStep(1)}
-                    className="rounded-full border border-border px-4 py-2 font-sans text-xs text-ink-soft"
+                    className="rounded-full border border-border px-4 py-2 font-sans text-[15px] text-ink-soft"
                   >
                     Back
                   </button>
                   <button
                     type="button"
                     onClick={() => setStep(3)}
-                    className="inline-flex items-center gap-1 rounded-full bg-accent px-5 py-2 font-sans text-xs font-medium text-paper"
+                    className="inline-flex items-center gap-1 rounded-full bg-accent px-5 py-2 font-sans text-[15px] font-medium text-paper"
                   >
                     Next <ChevronRight className="h-3.5 w-3.5" />
                   </button>
@@ -203,7 +203,7 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
                   type="button"
                   disabled={testing}
                   onClick={() => void handleTestAndEnable()}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2.5 font-sans text-xs font-medium text-paper hover:opacity-90 disabled:opacity-50"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2.5 font-sans text-[15px] font-medium text-paper hover:opacity-90 disabled:opacity-50"
                 >
                   <Cloud className="h-4 w-4" />
                   {testing ? 'Connecting…' : 'Test & Enable Auto-Sync'}
@@ -224,14 +224,14 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
                   <button
                     type="button"
                     onClick={() => setStep(2)}
-                    className="rounded-full border border-border px-4 py-1.5 font-sans text-xs text-ink-soft"
+                    className="rounded-full border border-border px-4 py-1.5 font-sans text-[15px] text-ink-soft"
                   >
                     Back
                   </button>
                   <button
                     type="button"
                     onClick={onClose}
-                    className="rounded-full px-4 py-1.5 font-sans text-xs text-ink-soft hover:text-ink"
+                    className="rounded-full px-4 py-1.5 font-sans text-[15px] text-ink-soft hover:text-ink"
                   >
                     Done
                   </button>

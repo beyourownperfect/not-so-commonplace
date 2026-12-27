@@ -48,12 +48,12 @@ export function AudioControls() {
   };
 
   return (
-    <div className="relative flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-2">
       {/* Quick ambience toggle */}
       <button
         type="button"
         onClick={quickToggleAmbience}
-        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 font-sans text-xs transition-all ${
+        className={`inline-flex items-center gap-1.5 rounded-full border min-h-[44px] px-4 font-sans text-[15px] transition-all ${
           activeTrack !== 'off'
             ? 'border-emerald-700/35 bg-emerald-700/12 text-emerald-800 dark:border-emerald-400/35 dark:text-emerald-300'
             : 'border-border bg-card/70 text-ink-soft hover:border-accent/40 hover:text-ink'
@@ -67,7 +67,7 @@ export function AudioControls() {
         <span className={activeTrack !== 'off' ? 'animate-pulse' : ''}>
           {activeTrack === 'off' ? <Bird className="h-3.5 w-3.5" /> : TRACK_ICON[activeTrack]}
         </span>
-        <span className="hidden xl:inline">
+        <span className="">
           {activeTrack === 'off' ? 'Birds' : AMBIENCE_META[activeTrack].shortLabel}
         </span>
       </button>
@@ -75,10 +75,10 @@ export function AudioControls() {
       {/* Soundscape mixer popover */}
       <button
         type="button"
-        aria-label="Soundscape & audio settings"
+        aria-label="Sound settings"
         onClick={() => setOpen((o) => !o)}
-        className="rounded-full border border-border bg-card/70 p-1.5 text-ink-soft transition-colors hover:border-accent/40 hover:text-ink"
-        title="Soundscape & interaction sounds"
+        className="flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/70 text-ink-soft transition-colors hover:border-accent/40 hover:text-ink"
+        title="Sound settings"
       >
         {settings.soundPack === 'silent' ? (
           <VolumeX className="h-3.5 w-3.5" />
@@ -90,12 +90,12 @@ export function AudioControls() {
       {/* Daylight / Candlelight toggle */}
       <button
         type="button"
-        aria-label={settings.themeMode === 'light' ? 'Switch to evening candlelight' : 'Switch to morning paper'}
+        aria-label={settings.themeMode === 'light' ? 'Switch to dark colors' : 'Switch to light colors'}
         onClick={() =>
           updateSettings({ themeMode: settings.themeMode === 'light' ? 'dark' : 'light' })
         }
-        className="rounded-full border border-border bg-card/70 p-1.5 text-ink-soft transition-colors hover:border-accent/40 hover:text-ink"
-        title={settings.themeMode === 'light' ? 'Evening candlelight mode' : 'Morning paper mode'}
+        className="flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card/70 text-ink-soft transition-colors hover:border-accent/40 hover:text-ink"
+        title={settings.themeMode === 'light' ? 'Dark colors' : 'Light colors'}
       >
         {settings.themeMode === 'light' ? (
           <Moon className="h-3.5 w-3.5" />
@@ -106,12 +106,11 @@ export function AudioControls() {
 
       {open && (
         <>
-          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-11 z-40 w-72 rounded-2xl border border-border bg-card p-4 shadow-card-hover space-y-4">
+          <div className="w-full space-y-4 pt-2">
             <div>
-              <p className="font-hand text-xl text-ink">Quiet Soundscape</p>
-              <p className="font-sans text-[10px] text-ink-muted">
-                Smooth crossfade · remembers volume per track
+              <p className="font-hand text-xl text-ink">Background sound</p>
+              <p className="font-sans text-[14px] text-ink-muted">
+                Each one remembers its volume.
               </p>
 
               <div className="mt-2.5 grid grid-cols-4 gap-1.5">
@@ -122,7 +121,7 @@ export function AudioControls() {
                       key={tr}
                       type="button"
                       onClick={() => selectTrack(tr)}
-                      className={`flex flex-col items-center gap-1 rounded-xl border py-2 font-sans text-[10px] transition-colors ${
+                      className={`flex flex-col items-center gap-1 rounded-xl border py-2 font-sans text-[14px] transition-colors ${
                         selected
                           ? 'border-emerald-700/40 bg-emerald-700/12 text-emerald-800 dark:border-emerald-400/40 dark:text-emerald-300'
                           : 'border-border bg-paper/60 text-ink-soft hover:border-accent/40'
@@ -141,7 +140,7 @@ export function AudioControls() {
 
               {activeTrack !== 'off' && (
                 <div className="mt-3">
-                  <label className="flex items-center justify-between font-sans text-[11px] text-ink-soft">
+                  <label className="flex items-center justify-between font-sans text-[14px] text-ink-soft">
                     <span>{AMBIENCE_META[activeTrack].label}</span>
                     <span>{Math.round(activeVolume * 100)}%</span>
                   </label>
@@ -152,15 +151,15 @@ export function AudioControls() {
                     step={0.02}
                     value={activeVolume}
                     onChange={(e) => setActiveTrackVolume(Number(e.target.value))}
-                    className="mt-1 w-full accent-[#9e5a42]"
+                    className="mt-1 w-full accent-[#B5321A]"
                   />
                 </div>
               )}
             </div>
 
             <div className="border-t border-border pt-3">
-              <p className="mb-2 font-sans text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted">
-                Interaction Sounds
+              <p className="mb-2 font-sans text-[14px] font-medium text-ink-muted">
+                Button sounds
               </p>
               <div className="grid grid-cols-3 gap-1.5">
                 {(['cozy', 'wood', 'silent'] as SoundPack[]).map((pack) => (
@@ -171,7 +170,7 @@ export function AudioControls() {
                       updateSettings({ soundPack: pack });
                       if (pack !== 'silent') window.setTimeout(() => audioEngine.play('chink'), 40);
                     }}
-                    className={`rounded-lg border px-2 py-1.5 font-sans text-[11px] capitalize transition-colors ${
+                    className={`rounded-lg border px-2 py-1.5 font-sans text-[14px] capitalize transition-colors ${
                       settings.soundPack === pack
                         ? 'border-accent bg-accent-soft text-accent'
                         : 'border-border text-ink-soft hover:border-accent/40'
@@ -190,27 +189,27 @@ export function AudioControls() {
                     step={0.05}
                     value={settings.sfxVolume}
                     onChange={(e) => updateSettings({ sfxVolume: Number(e.target.value) })}
-                    className="mt-3 w-full accent-[#9e5a42]"
+                    className="mt-3 w-full accent-[#B5321A]"
                   />
                   <div className="mt-2 grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => audioEngine.play('plop')}
-                      className="rounded-lg border border-border py-1 font-note text-sm text-ink-soft hover:border-accent/40 hover:text-accent"
+                      className="rounded-lg border border-border py-1 font-note text-[15px] text-ink-soft hover:border-accent/40 hover:text-accent"
                     >
                       Plop
                     </button>
                     <button
                       type="button"
                       onClick={() => audioEngine.play('chink')}
-                      className="rounded-lg border border-border py-1 font-note text-sm text-ink-soft hover:border-accent/40 hover:text-accent"
+                      className="rounded-lg border border-border py-1 font-note text-[15px] text-ink-soft hover:border-accent/40 hover:text-accent"
                     >
                       Chink ✨
                     </button>
                     <button
                       type="button"
                       onClick={() => audioEngine.play('oink')}
-                      className="rounded-lg border border-border py-1 font-note text-sm text-ink-soft hover:border-accent/40 hover:text-accent"
+                      className="rounded-lg border border-border py-1 font-note text-[15px] text-ink-soft hover:border-accent/40 hover:text-accent"
                     >
                       Oink 🐷
                     </button>

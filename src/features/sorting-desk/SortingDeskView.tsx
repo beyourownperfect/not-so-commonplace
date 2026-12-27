@@ -1,624 +1,570 @@
-import { AnimatePresence, motion } from 'framer-motion';
-import {
-  Check,
-  Clock,
-  Eraser,
-  Feather,
-  Highlighter,
-  Lightbulb,
-  Plus,
-  Quote,
-  SkipForward,
-  Sparkles,
-  Star,
-  Trash2,
-  Underline,
-  Upload,
-} from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Check, Highlighter, Plus, Star, Underline } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { themeArt } from '../../art/covers';
 import { audioEngine } from '../../audio/engine';
-import {
-  FormattedQuote,
-  hasInlineMarkers,
-  stripInlineMarkers,
-} from '../../components/FormattedQuote';
+import { Cover } from '../../components/Cover';
+import { FormattedQuote, stripInlineMarkers } from '../../components/FormattedQuote';
 import {
   CARD_KIND_META,
   STOCK_COLOR_META,
+  type Card,
   type CardKind,
   type CardStockColor,
 } from '../../db/schema';
-import { daysSince } from '../../lib/text';
+import { count, inReadingOrder, readProgress, sourceLine, visibleCards } from '../../lib/vault';
 import { useAppStore } from '../../store/useAppStore';
+import {
+  clearDeskDraft,
+  deskForm,
+  editDraft,
+  filingPatch,
+  readDeskDraft,
+  saveDeskDraft,
+  type DeskDraft,
+} from './deskDrafts';
 
-const KIND_ICON: Record<CardKind, ReactNode> = {
-  craft: <Feather className="h-3.5 w-3.5" />,
-  quote: <Quote className="h-3.5 w-3.5" />,
-  idea: <Lightbulb className="h-3.5 w-3.5" />,
-  reflection: <Sparkles className="h-3.5 w-3.5" />,
-};
+const BATCH = 10;
+const KINDS = Object.keys(CARD_KIND_META) as CardKind[];
+const COLORS = Object.keys(STOCK_COLOR_META) as CardStockColor[];
+const FIRST_THEMES = ['Loneliness', 'Friendship', 'Life', 'Courage', 'Wisdom', 'Happiness'];
+
+interface Done {
+  message: string;
+  undo?: () => void;
+}
 
 export function SortingDeskView() {
   const cards = useAppStore((s) => s.cards);
   const books = useAppStore((s) => s.books);
   const themes = useAppStore((s) => s.themes);
-  const stats = useAppStore((s) => s.stats);
-  const settings = useAppStore((s) => s.settings);
   const keepCard = useAppStore((s) => s.keepCard);
+  const updateCard = useAppStore((s) => s.updateCard);
   const moveToTrash = useAppStore((s) => s.moveToTrash);
+
+  const [bookId, setBookId] = useState('all');
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [handled, setHandled] = useState(0);
+  const [done, setDone] = useState<Done | null>(null);
+  const busy = useRef(false);
+
+  const waiting = useMemo(
+    () => visibleCards(cards, books).filter((c) => c.status === 'inbox').sort(inReadingOrder),
+    [cards, books],
+  );
+  const waitingBooks = useMemo(
+    () => books.filter((b) => waiting.some((c) => c.bookId === b.id)),
+    [books, waiting],
+  );
+  const inBook = waiting.some((c) => c.bookId === bookId);
+  const pile = inBook ? waiting.filter((c) => c.bookId === bookId) : waiting;
+  const later = new Set(skipped);
+  const queue = [
+    ...pile.filter((c) => !later.has(c.id)),
+    ...skipped.flatMap((id) => pile.find((c) => c.id === id) ?? []),
+  ];
+  const current = queue[0] ?? null;
+
+  const [batch, setBatch] = useState(() => Math.min(BATCH, waiting.length));
+  const startBatch = () => {
+    setHandled(0);
+    setBatch(Math.min(BATCH, waiting.length));
+    setDone(null);
+  };
+
+  const step = async (work: () => Promise<Done>) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const result = await work();
+      setDone(result);
+      setHandled((n) => n + 1);
+      window.scrollTo({ top: 0 });
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const file = (card: Card, draft: DeskDraft) =>
+    step(async () => {
+      const known = new Set(themes.map((t) => t.id));
+      await keepCard(card.id, (stored) => filingPatch(stored, draft, known));
+      clearDeskDraft(card.id);
+      const filedOn = deskForm(card, draft).themes;
+      const names = themes.filter((t) => filedOn.includes(t.id)).map((t) => t.name);
+      return { message: `Filed on ${names.join(' and ')}.` };
+    });
+
+  const letGo = (card: Card) =>
+    step(async () => {
+      await moveToTrash(card.id);
+      return {
+        message: 'Let go.',
+        undo: () => {
+          void updateCard(card.id, { status: 'inbox', deletedAt: undefined });
+          setHandled((n) => Math.max(0, n - 1));
+          setDone(null);
+        },
+      };
+    });
+
+  const setAside = (card: Card) =>
+    step(async () => {
+      audioEngine.play('flip');
+      setSkipped((ids) => [...ids.filter((id) => id !== card.id), card.id]);
+      return { message: 'Back in the stack for later.' };
+    });
+
+  if (!current || (batch > 0 && handled >= batch)) {
+    return <DeskPause sorted={handled} waiting={waiting.length} onMore={startBatch} />;
+  }
+
+  return (
+    <>
+      {waitingBooks.length > 1 && (
+        <div className="wrap pb-3 pt-1">
+          <label className="flex flex-wrap items-center gap-x-3 text-base font-semibold">
+            Sort from
+            <select
+              value={inBook ? bookId : 'all'}
+              onChange={(e) => setBookId(e.target.value)}
+              className="min-h-[44px] max-w-full border-0 border-b-2 border-ink bg-paper font-normal"
+            >
+              <option value="all">every book</option>
+              {waitingBooks.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+      <DeskCard
+        key={current.id}
+        card={current}
+        position={`${Math.min(handled + 1, Math.max(batch, 1))} of ${Math.max(batch, 1)}`}
+        waiting={waiting.length}
+        done={done}
+        onFile={file}
+        onLetGo={letGo}
+        onLater={queue.length > 1 ? setAside : undefined}
+      />
+    </>
+  );
+}
+
+function DeskPause({
+  sorted,
+  waiting,
+  onMore,
+}: {
+  sorted: number;
+  waiting: number;
+  onMore: () => void;
+}) {
+  const cards = useAppStore((s) => s.cards);
+  const books = useAppStore((s) => s.books);
+  const themes = useAppStore((s) => s.themes);
+  const go = useAppStore((s) => s.go);
+  const openImport = useAppStore((s) => s.setImportModalOpen);
+  const { readyTheme } = readProgress(cards, books, themes);
+  const anyFiled = visibleCards(cards, books).some((c) => c.status === 'kept');
+  return (
+    <section className="bg-teal text-white">
+      <div className="wrap flex min-h-[60vh] flex-col items-start justify-center gap-5 py-16">
+        <h1 className="title-xl">
+          {sorted > 0 ? `That is ${count(sorted, 'quote')} looked at.` : 'The Desk is clear.'}
+        </h1>
+        <p className="max-w-[560px] text-[18px] leading-normal">
+          {waiting > 0
+            ? 'A good place to stop. The rest will wait for you.'
+            : 'When you add a book, its highlights wait here for you to sort.'}
+        </p>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          {anyFiled ? (
+            <button type="button" onClick={() => go('shuffle')} className="btn-sun">
+              See a quote again
+            </button>
+          ) : (
+            <button type="button" onClick={() => openImport(true)} className="btn-sun">
+              Add a book
+            </button>
+          )}
+          {waiting > 0 && (
+            <button type="button" onClick={onMore} className="btn-text">
+              Sort {Math.min(BATCH, waiting)} more
+            </button>
+          )}
+          {readyTheme && (
+            <button
+              type="button"
+              onClick={() => go('themes', { theme: readyTheme.id })}
+              className="btn-text"
+            >
+              Write from {readyTheme.name}
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DeskCard({
+  card,
+  position,
+  waiting,
+  done,
+  onFile,
+  onLetGo,
+  onLater,
+}: {
+  card: Card;
+  position: string;
+  waiting: number;
+  done: Done | null;
+  onFile: (card: Card, draft: DeskDraft) => Promise<void>;
+  onLetGo: (card: Card) => Promise<void>;
+  onLater?: (card: Card) => Promise<void>;
+}) {
+  const themes = useAppStore((s) => s.themes);
   const addTheme = useAppStore((s) => s.addTheme);
-  const notify = useAppStore((s) => s.notify);
-  const setImportModalOpen = useAppStore((s) => s.setImportModalOpen);
-  const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const [draft, setDraft] = useState(() => readDeskDraft(card.id));
+  const form = useMemo(() => deskForm(card, draft), [card, draft]);
+  const [newTheme, setNewTheme] = useState('');
 
-  const [inboxBookFilter, setInboxBookFilter] = useState<string>('all');
-  const [skippedIds, setSkippedIds] = useState<string[]>([]);
-  const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
-
-  const hiddenBookIds = useMemo(
-    () => new Set(books.filter((b) => b.hidden).map((b) => b.id)),
-    [books],
+  const change = useCallback(
+    (patch: Parameters<typeof editDraft>[2]) =>
+      setDraft((d) => {
+        const next = editDraft(d, card, patch);
+        saveDeskDraft(card.id, next);
+        return next;
+      }),
+    [card],
   );
 
-  // Sort inbox strictly sequentially from Page 1 -> end of each book!
-  const allInbox = useMemo(() => {
-    const raw = cards.filter((c) => c.status === 'inbox' && !hiddenBookIds.has(c.bookId));
-    return [...raw].sort((a, b) => {
-      if (a.bookId !== b.bookId) return a.bookTitle.localeCompare(b.bookTitle);
-      const pa = a.locator.page ?? Number.MAX_SAFE_INTEGER;
-      const pb = b.locator.page ?? Number.MAX_SAFE_INTEGER;
-      if (pa !== pb) return pa - pb;
-      const ca = a.locator.chapterIndex ?? Number.MAX_SAFE_INTEGER;
-      const cb = b.locator.chapterIndex ?? Number.MAX_SAFE_INTEGER;
-      if (ca !== cb) return ca - cb;
-      const pra = a.locator.paragraphIndex ?? Number.MAX_SAFE_INTEGER;
-      const prb = b.locator.paragraphIndex ?? Number.MAX_SAFE_INTEGER;
-      if (pra !== prb) return pra - prb;
-      return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
-    });
-  }, [cards, hiddenBookIds]);
+  const chosen = themes.filter((t) => form.themes.includes(t.id));
+  const ready = chosen.length > 0;
 
-  const inboxBooks = useMemo(() => {
-    const map = new Map<string, { id: string; title: string; count: number }>();
-    for (const c of allInbox) {
-      const e = map.get(c.bookId) ?? { id: c.bookId, title: c.bookTitle, count: 0 };
-      e.count += 1;
-      map.set(c.bookId, e);
-    }
-    return Array.from(map.values());
-  }, [allInbox]);
-
-  const inbox = useMemo(() => {
-    const filtered =
-      inboxBookFilter === 'all'
-        ? allInbox
-        : allInbox.filter((c) => c.bookId === inboxBookFilter);
-    // Keep skipped cards at the end of this session without mutating timestamps/page order
-    const skippedSet = new Set(skippedIds);
-    const active = filtered.filter((c) => !skippedSet.has(c.id));
-    const skipped = skippedIds
-      .map((id) => filtered.find((c) => c.id === id))
-      .filter((c): c is (typeof filtered)[number] => Boolean(c));
-    return [...active, ...skipped];
-  }, [allInbox, inboxBookFilter, skippedIds]);
-  const current = inbox[0] ?? allInbox[0] ?? null;
-
-  const [kind, setKind] = useState<CardKind>('quote');
-  const [stockColor, setStockColor] = useState<CardStockColor>('cream');
-  const [selectedThemes, setSelectedThemes] = useState<string[]>([]);
-  const [reflection, setReflection] = useState('');
-  const [textDraft, setTextDraft] = useState('');
-  const [favorite, setFavorite] = useState(false);
-  const [newThemeName, setNewThemeName] = useState('');
-  const [streakBurst, setStreakBurst] = useState(false);
-
-  useEffect(() => {
-    if (!current) return;
-    setKind(current.kind);
-    setStockColor(current.stockColor);
-    setSelectedThemes(current.themes.filter((id) => themes.some((t) => t.id === id)));
-    setReflection(current.reflection);
-    setFavorite(current.favorite);
-  }, [current?.id]);
-
-  // Also follow the stored text, so a repair made while this card is open is not filed over
-  useEffect(() => {
-    if (current) setTextDraft(current.text);
-  }, [current?.id, current?.text]);
-
-  // Drop deleted theme IDs cleanly if user deletes a theme
-  useEffect(() => {
-    const valid = new Set(themes.map((t) => t.id));
-    setSelectedThemes((prev) => prev.filter((id) => valid.has(id)));
-  }, [themes]);
-
-  useEffect(() => {
-    if (inboxBookFilter !== 'all' && !allInbox.some((c) => c.bookId === inboxBookFilter)) {
-      setInboxBookFilter('all');
-    }
-  }, [allInbox, inboxBookFilter]);
-
-  const handleKeep = useCallback(async () => {
-    if (!current) return;
-    const isLast = inbox.length === 1;
-    const milestone = await keepCard(current.id, {
-      kind,
-      stockColor,
-      themes: selectedThemes,
-      reflection: reflection.trim(),
-      text: textDraft.trim() || current.text,
-      favorite,
-    });
-    if (isLast) {
-      window.setTimeout(() => audioEngine.play('celebrate'), 160);
-      notify('Sorting desk clear! Every card is tucked away nicely.', 'joy');
-    } else if (milestone) {
-      setStreakBurst(true);
-      notify('5 cards sorted — oink, oink, chink! Nicely done.', 'joy');
-      window.setTimeout(() => setStreakBurst(false), 1200);
-    }
-  }, [current, inbox.length, keepCard, kind, stockColor, selectedThemes, reflection, textDraft, favorite, notify]);
-
-  const handleSkip = () => {
-    if (!current || inbox.length <= 1) return;
-    audioEngine.play('flip');
-    setSkippedIds((prev) => [...prev.filter((id) => id !== current.id), current.id]);
-  };
-
-  const wrapSelection = (marker: '==' | '__') => {
-    const el = textAreaRef.current;
-    if (!el) return;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    if (start === end) {
-      notify(`Select a few words in the quote first to ${marker === '==' ? 'highlight' : 'underline'} them.`);
-      return;
-    }
-    const selected = textDraft.slice(start, end);
-    // Toggle off if already wrapped with the same marker
-    const alreadyWrapped =
-      selected.startsWith(marker) && selected.endsWith(marker) && selected.length > 4;
-    const replacement = alreadyWrapped
-      ? selected.slice(2, -2)
-      : `${marker}${selected}${marker}`;
-    const updated = textDraft.slice(0, start) + replacement + textDraft.slice(end);
-    setTextDraft(updated);
+  const toggleTheme = (id: string) => {
     audioEngine.play('plop');
-    window.requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start, start + replacement.length);
+    change({
+      themes: form.themes.includes(id) ? form.themes.filter((t) => t !== id) : [...form.themes, id],
     });
   };
-
-  const handleTrash = useCallback(async () => {
-    if (!current) return;
-    await moveToTrash(current.id);
-  }, [current, moveToTrash]);
-
-  const handleCreateTheme = async () => {
-    if (!newThemeName.trim()) return;
-    const theme = await addTheme(newThemeName, stockColor);
-    setSelectedThemes((prev) => (prev.includes(theme.id) ? prev : [...prev, theme.id]));
-    setNewThemeName('');
+  const createTheme = async (name: string) => {
+    if (!name.trim()) return;
+    const theme = await addTheme(name.slice(0, 60), form.stockColor);
+    setNewTheme('');
+    if (!form.themes.includes(theme.id)) change({ themes: [...form.themes, theme.id] });
   };
 
-  // Peaceful keyboard shortcuts when not typing in an input
+  // 1 to 4 choose the kind and Ctrl+Enter files. Nothing else, so a stray key cannot lose a card.
   useEffect(() => {
-    if (!current) return;
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (e.key === '1') setKind('craft');
-      else if (e.key === '2') setKind('quote');
-      else if (e.key === '3') setKind('idea');
-      else if (e.key === '4') setKind('reflection');
-      else if (e.key.toLowerCase() === 'f') {
-        setFavorite((prev) => {
-          audioEngine.play(!prev ? 'favorite' : 'plop');
-          return !prev;
-        });
-      } else if (e.key.toLowerCase() === 'k' || (e.key === 'Enter' && !e.shiftKey)) {
+      const s = useAppStore.getState();
+      if (s.importModalOpen || s.settingsModalOpen || s.syncWizardOpen || s.backtrackCardId) return;
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        if (!ready) return;
         e.preventDefault();
-        void handleKeep();
-      } else if (e.key.toLowerCase() === 'd') {
-        void handleTrash();
+        void onFile(card, draft);
+        return;
       }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement)?.tagName ?? '')) return;
+      const kind = KINDS[Number(e.key) - 1];
+      if (kind) change({ kind });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [current, handleKeep, handleTrash]);
+  }, [card, draft, ready, change, onFile]);
 
-  if (!current) {
-    return (
-      <motion.section
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mx-auto max-w-xl py-16 text-center"
-      >
-        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-border bg-card shadow-card">
-          <Sparkles className="h-7 w-7 text-accent" />
-        </div>
-        <h2 className="font-hand text-4xl text-ink">Your desk is peacefully clear</h2>
-        <p className="mx-auto mt-3 max-w-md font-serif text-lg leading-relaxed text-ink-soft">
-          Just like Ryan Holiday’s quiet shelf, let books sit a little while — then bring your
-          highlights here to sort what truly deserves a 4×6 card.
-        </p>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => setImportModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-full bg-accent px-6 py-2.5 font-sans text-xs font-medium text-paper transition-opacity hover:opacity-90"
-          >
-            <Upload className="h-4 w-4" /> Upload a Book or Highlights
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('themes')}
-            className="rounded-full border border-border bg-card px-5 py-2.5 font-sans text-xs text-ink-soft hover:border-accent/50 hover:text-ink"
-          >
-            Browse Theme Boxes
-          </button>
-        </div>
-      </motion.section>
-    );
-  }
-
-  const age = daysSince(current.createdAt);
-  const percolated = age >= settings.incubationDays;
+  const { text } = form;
+  const length = stripInlineMarkers(text).length;
+  const size =
+    length < 90
+      ? 'text-[26px] sm:text-[31px] leading-[1.32]'
+      : length < 260
+        ? 'text-[22px] sm:text-[25px] leading-[1.38]'
+        : 'text-[19px] sm:text-[20px] leading-[1.45]';
 
   return (
-    <section className="mx-auto max-w-3xl space-y-6 py-2">
-      {/* Gentle status header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="font-hand text-4xl text-ink">The Sorting Desk</h2>
-          <p className="font-serif text-[16px] text-ink-soft">
-            One card at a time. Keep what resonates, let go of the rest.
-          </p>
-        </div>
-        <div className="flex items-center gap-3 font-sans text-xs text-ink-muted">
-          <span
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 ${
-              percolated
-                ? 'border-emerald-700/30 bg-emerald-700/10 text-emerald-800 dark:text-emerald-300'
-                : 'border-border bg-card text-ink-soft'
-            }`}
-            title="Ryan Holiday recommends waiting 1–2 weeks before filing highlights."
-          >
-            <Clock className="h-3 w-3" />
-            {percolated ? `Percolated ${age}d` : `Fresh (${age}d)`}
-          </span>
-          <span className="rounded-full border border-border bg-card px-3 py-1 font-medium text-ink">
-            {inbox.length} waiting
-          </span>
-          <span
-            className={`rounded-full border border-border bg-card px-3 py-1 transition-transform ${
-              streakBurst ? 'scale-110 border-amber-500 text-amber-700' : ''
-            }`}
-          >
-            {stats.totalSorted} filed
-          </span>
-        </div>
-      </div>
-
-      {/* Book filter pills when highlights from multiple books are waiting */}
-      {inboxBooks.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setInboxBookFilter('all')}
-            className={`rounded-full border px-3 py-1 font-sans text-[11px] transition-colors ${
-              inboxBookFilter === 'all'
-                ? 'border-accent bg-accent text-paper'
-                : 'border-border bg-card text-ink-soft hover:border-accent/40'
-            }`}
-          >
-            All books ({allInbox.length})
-          </button>
-          {inboxBooks.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              onClick={() => setInboxBookFilter(b.id)}
-              className={`max-w-[220px] truncate rounded-full border px-3 py-1 font-sans text-[11px] transition-colors ${
-                inboxBookFilter === b.id
-                  ? 'border-accent bg-accent text-paper'
-                  : 'border-border bg-card text-ink-soft hover:border-accent/40'
-              }`}
-            >
-              {b.title} ({b.count})
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Calm thin progress bar */}
-      {allInbox.length > 1 && (
-        <div className="h-1 w-full overflow-hidden rounded-full bg-border/60">
-          <div
-            className="h-full rounded-full bg-accent/80 transition-all duration-500"
-            style={{
-              width: `${Math.min(100, Math.round((stats.totalSorted / Math.max(1, stats.totalSorted + allInbox.length)) * 100))}%`,
-            }}
-          />
-        </div>
-      )}
-
-      {/* Main tactile 4x6 card */}
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={current.id}
-          initial={{ opacity: 0, x: 40, rotate: 0.7 }}
-          animate={{ opacity: 1, x: 0, rotate: 0 }}
-          exit={{ opacity: 0, x: -50, rotate: -1 }}
-          transition={{ type: 'spring', stiffness: 250, damping: 24 }}
-          className={`overflow-hidden rounded-2xl border border-border shadow-card-hover stock-${stockColor}`}
-        >
-          {/* Upper ruled writing surface ONLY (keeps controls below on crisp solid card stock!) */}
-          <div className={settings.showRuledLines ? 'ruled-surface' : ''}>
-            {/* Card top bar: source, handwritten № index & favorite */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-6 pt-3 pb-2 min-h-[54px]">
-              <span className="font-serif text-[15px] text-ink-soft">
-                <span className="mr-2 font-note text-[16px] text-ink-muted">
-                  № {String(stats.totalSorted + 1).padStart(3, '0')}
-                </span>
-                <em className="font-medium text-ink">{current.bookTitle}</em> · {current.author}
-                {current.locator.page ? (
-                  <span className="ml-1.5 font-sans text-[11px] text-ink-muted">
-                    (p. {current.locator.page})
-                  </span>
-                ) : null}
-              </span>
-
+    <div className="flex flex-col lg:min-h-[calc(100vh-84px)] lg:flex-row lg:items-stretch">
+      <section className="min-w-0 bg-teal text-white lg:flex-[1_1_46%]">
+        <div className="flex h-full flex-col gap-5 px-5 pb-6 pt-5 sm:px-8 lg:ml-auto lg:max-w-[600px] lg:px-10 lg:pt-8">
+          <div className="flex items-baseline justify-between gap-4">
+            <h1 className="font-hand text-[26px] leading-tight sm:text-[36px]">The Desk</h1>
+            <span className="text-[17px]">{position}</span>
+          </div>
+          {done && (
+            <p role="status" className="-my-2 flex min-h-[44px] items-center gap-4 text-[17px] font-semibold text-sun">
+              {done.message}
+              {done.undo && (
+                <button type="button" onClick={done.undo} className="btn-text">
+                  Undo
+                </button>
+              )}
+            </p>
+          )}
+          <div className={`stock-${form.stockColor} flex flex-col gap-3.5 p-5 sm:p-8 lg:min-h-[440px]`}>
+            <blockquote className={`font-hand [overflow-wrap:anywhere] ${size}`}>
+              <FormattedQuote text={text} />
+            </blockquote>
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-base">{sourceLine(card)}</p>
               <button
                 type="button"
+                aria-label="Favorite"
+                aria-pressed={form.favorite}
                 onClick={() => {
-                  setFavorite((f) => {
-                    audioEngine.play(!f ? 'favorite' : 'plop');
-                    return !f;
-                  });
+                  audioEngine.play(form.favorite ? 'plop' : 'favorite');
+                  change({ favorite: !form.favorite });
                 }}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-note text-[15px] transition-all active:scale-110 ${
-                  favorite
-                    ? 'border-amber-500/50 bg-amber-400/20 text-amber-800 dark:text-amber-300'
-                    : 'border-border bg-paper/60 text-ink-muted hover:text-ink'
-                }`}
-                title="Favorite (shortcut F)"
+                className="-my-2.5 flex h-11 w-11 shrink-0 items-center justify-center"
               >
-                <Star className={`h-3.5 w-3.5 ${favorite ? 'fill-current' : ''}`} />
-                {favorite ? 'Favorite' : 'Star'}
+                <Star className={`h-5 w-5 ${form.favorite ? 'fill-current' : ''}`} />
               </button>
             </div>
-
-            <div className="space-y-4 px-6 pt-4 pb-5">
-              {/* Editable highlight text + inline emphasis toolbar */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-sans text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                  Select words to emphasize
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => wrapSelection('==')}
-                    className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-300/20 px-2.5 py-0.5 font-sans text-[11px] text-amber-900 transition-colors hover:bg-amber-300/35 dark:text-amber-200"
-                    title="Highlight selected words (==words==)"
-                  >
-                    <Highlighter className="h-3 w-3" /> Highlight
-                  </button>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => wrapSelection('__')}
-                    className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent-soft px-2.5 py-0.5 font-sans text-[11px] text-accent transition-colors hover:bg-accent/20"
-                    title="Underline selected words (__words__)"
-                  >
-                    <Underline className="h-3 w-3" /> Underline
-                  </button>
-                  {hasInlineMarkers(textDraft) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioEngine.play('plop');
-                        setTextDraft(stripInlineMarkers(textDraft));
-                      }}
-                      className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 font-sans text-[11px] text-ink-muted hover:text-ink"
-                      title="Clear all highlights and underlines"
-                    >
-                      <Eraser className="h-3 w-3" /> Clear
-                    </button>
-                  )}
-                </div>
-              </div>
-
+            <PassageEditor text={text} edited={text !== card.text} onChange={(t) => change({ text: t })} />
+            <label className="mt-auto border-t-2 border-ink pt-4 font-hand text-[20px]">
+              Now say it your way
               <textarea
-                ref={textAreaRef}
-                value={textDraft}
-                onChange={(e) => setTextDraft(e.target.value)}
-                rows={Math.max(3, Math.min(10, Math.ceil(textDraft.length / 72)))}
-                className="w-full resize-y bg-transparent font-serif text-[20px] leading-[1.68] text-ink focus:outline-none"
+                rows={3}
+                value={form.reflection}
+                onChange={(e) => change({ reflection: e.target.value })}
+                placeholder="Write it as if you were explaining it to a friend"
+                className="mt-1.5 block w-full resize-y bg-transparent font-sans text-[18px] leading-normal placeholder:text-ink-muted sm:text-[19px]"
               />
+            </label>
+          </div>
+          <p className="text-base">{count(waiting, 'quote')} waiting in all.</p>
+        </div>
+      </section>
 
-              {hasInlineMarkers(textDraft) && (
-                <div className="rounded-xl border border-border/70 bg-paper/55 px-4 py-3">
-                  <p className="mb-1 font-sans text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                    Card preview
-                  </p>
-                  <p className="font-serif text-[19px] leading-[1.66] text-ink">
-                    “<FormattedQuote text={textDraft} />”
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Marginalia reflection */}
-            <div className="border-t border-border/50 pt-3">
-              <input
-                type="text"
-                value={reflection}
-                onChange={(e) => setReflection(e.target.value)}
-                placeholder="Add a brief handwritten note or why this caught your eye…"
-                className="w-full bg-transparent font-note text-[19px] text-ink-soft placeholder:text-ink-muted/70 focus:outline-none"
-              />
-            </div>
+      <section className="min-w-0 lg:flex-[1_1_54%]">
+        <div className="flex h-full flex-col gap-7 px-5 pt-6 sm:px-8 lg:max-w-[660px] lg:px-12 lg:pb-8 lg:pt-8">
+          <div className="flex flex-col gap-3">
+            <h2 className="font-hand text-[23px] leading-tight">What do you like about it?</h2>
+            <div className="grid grid-cols-2 gap-2.5">
+              {KINDS.map((k) => {
+                const on = form.kind === k;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => {
+                      audioEngine.play('plop');
+                      change({ kind: k });
+                    }}
+                    className={`flex min-h-[64px] flex-col gap-0.5 border-2 border-ink px-3 py-2.5 text-left sm:px-4 ${
+                      on ? 'bg-ink text-paper' : ''
+                    }`}
+                  >
+                    <span className="text-[17px] font-bold">{CARD_KIND_META[k].shortLabel}</span>
+                    <span className="text-[15px] leading-snug">{CARD_KIND_META[k].hint}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Clean unruled categorization footer on solid card stock */}
-          <div className="space-y-4 border-t border-border/70 bg-paper/30 px-6 py-4">
-            {/* Step 1: Card Kind */}
-            <div className="space-y-2">
-              <p className="font-sans text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted">
-                What kind of gem is this? (Keys 1–4)
-              </p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {(Object.keys(CARD_KIND_META) as CardKind[]).map((k) => {
-                  const meta = CARD_KIND_META[k];
-                  const active = kind === k;
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => {
-                        audioEngine.play('plop');
-                        setKind(k);
-                        setStockColor(meta.defaultStock);
-                      }}
-                      className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all ${
-                        active
-                          ? 'border-accent bg-accent-soft text-accent shadow-sm'
-                          : 'border-border bg-paper/55 text-ink-soft hover:border-accent/40'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-1.5 font-sans text-xs font-medium">
-                        {KIND_ICON[k]} {meta.shortLabel}
-                      </span>
-                      <span className="mt-0.5 line-clamp-1 font-serif text-[12px] opacity-80">
-                        {meta.hint}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Step 2: Top-right Corner Themes */}
-            <div className="space-y-2">
-              <p className="font-sans text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted">
-                Themes (Top-right corner of the card)
-              </p>
-              <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-col gap-3">
+            <h2 className="font-hand text-[23px] leading-tight">Which themes does it belong to?</h2>
+            {themes.length > 0 ? (
+              <div className="-mx-5 grid auto-cols-[92px] grid-flow-col gap-3.5 overflow-x-auto px-5 py-1.5 sm:mx-0 sm:grid-flow-row sm:grid-cols-[repeat(auto-fill,minmax(92px,1fr))] sm:overflow-visible sm:px-1">
                 {themes.map((t) => {
-                  const active = selectedThemes.includes(t.id);
+                  const on = form.themes.includes(t.id);
                   return (
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => {
-                        audioEngine.play('plop');
-                        setSelectedThemes((prev) =>
-                          active ? prev.filter((id) => id !== t.id) : [...prev, t.id],
-                        );
-                      }}
-                      className={`rounded-full border px-3 py-0.5 font-note text-[16px] transition-all active:scale-95 ${
-                        active
-                          ? 'border-accent bg-accent text-paper'
-                          : 'border-border bg-paper/70 text-ink-soft hover:border-accent/50'
-                      }`}
+                      aria-pressed={on}
+                      onClick={() => toggleTheme(t.id)}
+                      className="flex min-w-0 flex-col gap-1.5 text-left"
                     >
-                      {t.name}
+                      <span className={`relative block ${on ? 'shadow-[0_0_0_4px_#B5321A]' : ''}`}>
+                        <Cover art={themeArt(t.name)} ratio="aspect-[4/5]" />
+                        {on && (
+                          <span className="absolute bottom-1.5 right-1.5 flex h-[26px] w-[26px] items-center justify-center rounded-full bg-brick text-white">
+                            <Check aria-hidden="true" className="h-4 w-4" strokeWidth={3} />
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[14px] font-semibold leading-tight [overflow-wrap:anywhere]">
+                        {t.name}
+                      </span>
                     </button>
                   );
                 })}
-                <div className="inline-flex items-center gap-1 rounded-full border border-dashed border-border bg-paper/50 px-2.5 py-0.5">
-                  <input
-                    type="text"
-                    value={newThemeName}
-                    onChange={(e) => setNewThemeName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        void handleCreateTheme();
-                      }
-                    }}
-                    placeholder="New theme…"
-                    className="w-24 bg-transparent font-note text-[15px] text-ink placeholder:text-ink-muted/70 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleCreateTheme()}
-                    className="text-accent hover:opacity-80"
-                    title="Create theme"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <p className="text-base">A theme is a cover you file quotes under. Start with one of these, or name your own.</p>
+                <div className="flex flex-wrap gap-2">
+                  {FIRST_THEMES.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => void createTheme(name)}
+                      className="min-h-[44px] rounded-full border-2 border-ink px-4 text-base font-semibold"
+                    >
+                      {name}
+                    </button>
+                  ))}
                 </div>
               </div>
-            </div>
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void createTheme(newTheme);
+              }}
+              className="flex max-w-[360px] items-end gap-2"
+            >
+              <input
+                type="text"
+                aria-label="New theme"
+                value={newTheme}
+                maxLength={60}
+                onChange={(e) => setNewTheme(e.target.value)}
+                placeholder="Name a new theme"
+                className="min-h-[44px] w-full border-0 border-b-2 border-ink bg-transparent text-[17px] placeholder:text-ink-muted"
+              />
+              <button
+                type="submit"
+                disabled={!newTheme.trim()}
+                className="inline-flex min-h-[44px] items-center gap-1 px-2 text-base font-semibold disabled:opacity-40"
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" /> Add
+              </button>
+            </form>
+          </div>
 
-            {/* Step 3: Card Stock Color (Robert Greene color coding) & Actions */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border/50 pt-4">
-              <div className="flex items-center gap-2">
-                <span className="font-sans text-[10px] uppercase tracking-[0.14em] text-ink-muted">
-                  Stock:
-                </span>
-                {(Object.keys(STOCK_COLOR_META) as CardStockColor[]).map((c) => (
+          <div className="flex flex-col gap-3">
+            <h2 className="font-hand text-[23px] leading-tight">What color is the card?</h2>
+            <div className="flex flex-wrap gap-x-4 gap-y-2 px-1.5">
+              {COLORS.map((c) => {
+                const on = form.stockColor === c;
+                return (
                   <button
                     key={c}
                     type="button"
+                    aria-pressed={on}
                     onClick={() => {
                       audioEngine.play('plop');
-                      setStockColor(c);
+                      change({ stockColor: c });
                     }}
-                    style={{ backgroundColor: STOCK_COLOR_META[c].swatch }}
-                    className={`h-5 w-5 rounded-full border transition-transform ${
-                      stockColor === c ? 'scale-125 border-ink ring-2 ring-accent/30' : 'border-border'
-                    }`}
-                    title={`${STOCK_COLOR_META[c].label} — ${STOCK_COLOR_META[c].domainHint}`}
-                  />
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2">
-                {inbox.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={handleSkip}
-                    className="inline-flex items-center gap-1 rounded-full border border-border bg-paper/70 px-3 py-2 font-sans text-xs text-ink-muted transition-colors hover:border-accent/40 hover:text-ink"
-                    title="Tuck to back of stack for later"
+                    className="flex flex-col items-center gap-2 pt-1.5 text-[14px] font-semibold"
                   >
-                    <SkipForward className="h-3.5 w-3.5" /> Skip
+                    <span
+                      className="h-10 w-10 rounded-full"
+                      style={{
+                        background: STOCK_COLOR_META[c].swatch,
+                        boxShadow: on
+                          ? '0 0 0 3px var(--bg-paper), 0 0 0 6px var(--ink)'
+                          : '0 0 0 1px var(--ink)',
+                      }}
+                    />
+                    {STOCK_COLOR_META[c].label}
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void handleTrash()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-paper/70 px-4 py-2 font-sans text-xs text-ink-soft transition-colors hover:border-rose-500/40 hover:text-rose-700"
-                  title="Move to trash (D)"
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> Let Go
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleKeep()}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-accent px-6 py-2 font-sans text-xs font-medium text-paper shadow-sm transition-all hover:opacity-90 active:scale-95"
-                  title="Keep & file card (K or Enter)"
-                >
-                  <Check className="h-4 w-4" /> File Card
-                </button>
-              </div>
+                );
+              })}
             </div>
           </div>
-        </motion.div>
-      </AnimatePresence>
 
-      <p className="text-center font-sans text-[11px] text-ink-muted">
-        Shortcuts: <kbd className="rounded border border-border px-1">1–4</kbd> kind ·{' '}
-        <kbd className="rounded border border-border px-1">F</kbd> star ·{' '}
-        <kbd className="rounded border border-border px-1">Enter</kbd> file ·{' '}
-        <kbd className="rounded border border-border px-1">D</kbd> let go
-      </p>
-    </section>
+          <div className="sticky bottom-[var(--tabbar)] z-10 -mx-5 mt-auto flex flex-col gap-2 border-t-2 border-ink bg-paper px-5 py-3 sm:-mx-8 sm:px-8 lg:static lg:mx-0 lg:border-0 lg:px-0">
+            <p className={`text-base ${ready ? '' : 'font-semibold'}`}>
+              {ready ? `On ${chosen.map((t) => t.name).join(' and ')}` : 'Pick at least one theme to file it'}
+            </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={!ready}
+                onClick={() => void onFile(card, draft)}
+                className="btn-red flex-[1.5] sm:flex-none"
+              >
+                File the card
+              </button>
+              {onLater && (
+                <button type="button" onClick={() => void onLater(card)} className="btn-line flex-1 px-3 sm:flex-none sm:px-[22px]">
+                  Later
+                </button>
+              )}
+              <button type="button" onClick={() => void onLetGo(card)} className="btn-line flex-1 whitespace-nowrap px-3 sm:flex-none sm:px-[22px]">
+                Let it go
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** Changing the author's words is a separate, closed-by-default step. */
+function PassageEditor({
+  text,
+  edited,
+  onChange,
+}: {
+  text: string;
+  edited: boolean;
+  onChange: (text: string | null) => void;
+}) {
+  const field = useRef<HTMLTextAreaElement | null>(null);
+
+  const mark = (marker: '==' | '__') => {
+    const el = field.current;
+    if (!el || el.selectionStart === el.selectionEnd) {
+      useAppStore.getState().notify('Select a few words of the passage first.');
+      return;
+    }
+    const { selectionStart: a, selectionEnd: b } = el;
+    const picked = text.slice(a, b);
+    const next =
+      picked.startsWith(marker) && picked.endsWith(marker) && picked.length > 4
+        ? picked.slice(2, -2)
+        : `${marker}${picked}${marker}`;
+    onChange(text.slice(0, a) + next + text.slice(b));
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(a, a + next.length);
+    });
+  };
+
+  const tool = 'inline-flex min-h-[44px] items-center gap-1.5 text-[15px] font-semibold underline underline-offset-4';
+  return (
+    <details>
+      <summary className="flex min-h-[44px] cursor-pointer items-center text-[15px] font-semibold underline underline-offset-4">
+        Trim or mark the passage
+      </summary>
+      <div className="flex flex-col gap-1 pb-2">
+        <p className="text-[15px]">
+          This changes the author’s words on your card. Write your own version further down.
+        </p>
+        <textarea
+          ref={field}
+          aria-label="The passage"
+          value={text}
+          rows={Math.max(3, Math.min(10, Math.ceil(text.length / 48)))}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full resize-y border-2 border-ink bg-white p-3 text-[17px] leading-normal text-pine"
+        />
+        <div className="flex flex-wrap gap-x-5">
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mark('==')} className={tool}>
+            <Highlighter aria-hidden="true" className="h-4 w-4" /> Highlight
+          </button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mark('__')} className={tool}>
+            <Underline aria-hidden="true" className="h-4 w-4" /> Underline
+          </button>
+          {edited && (
+            <button type="button" onClick={() => onChange(null)} className={tool}>
+              Put the original back
+            </button>
+          )}
+        </div>
+      </div>
+    </details>
   );
 }

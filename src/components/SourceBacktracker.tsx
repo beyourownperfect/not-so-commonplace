@@ -1,10 +1,12 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { BookOpen, ChevronLeft, ChevronRight, Link2, Sparkles, Star, X } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Link2, Star, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../db/database';
 import { pdfjsLib } from '../features/import/pdfExtractor';
 import { findEchoes } from '../lib/echoes';
+import { authorName, visibleCards } from '../lib/vault';
 import { useAppStore } from '../store/useAppStore';
+import { DraftField } from './DraftField';
 import { FormattedQuote } from './FormattedQuote';
 
 export function SourceBacktracker() {
@@ -19,25 +21,15 @@ export function SourceBacktracker() {
 
   const card = useMemo(() => cards.find((c) => c.id === cardId) ?? null, [cards, cardId]);
   const book = useMemo(() => (card ? books.find((b) => b.id === card.bookId) ?? null : null), [books, card]);
-  const echoes = useMemo(() => (card ? findEchoes(card, cards, 3) : []), [card, cards]);
+  const echoes = useMemo(() => (card ? findEchoes(card, visibleCards(cards, books), 3) : []), [card, cards, books]);
 
   const [hasPdfBlob, setHasPdfBlob] = useState(false);
   const [pdfPage, setPdfPage] = useState(1);
   const [numPages, setNumPages] = useState(0);
-  const [noteDraft, setNoteDraft] = useState('');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
 
-  useEffect(() => {
-    setNoteDraft(card?.reflection ?? '');
-  }, [card?.id, card?.reflection]);
-
-  const closeDrawer = () => {
-    if (card && noteDraft !== card.reflection) {
-      void updateCard(card.id, { reflection: noteDraft });
-    }
-    openBacktrack(null);
-  };
+  const closeDrawer = () => openBacktrack(null);
 
   // Load local PDF blob if stored in IndexedDB for true visual backtracking!
   useEffect(() => {
@@ -159,10 +151,7 @@ export function SourceBacktracker() {
           >
             <div className="flex items-center justify-between border-b border-border px-6 py-4">
               <div className="min-w-0">
-                <p className="font-sans text-[10px] font-medium uppercase tracking-[0.16em] text-ink-muted">
-                  Source & Echoes
-                </p>
-                <h2 className="truncate font-serif text-xl font-medium text-ink">
+                <h2 className="truncate font-hand text-xl">
                   {card.bookTitle}
                 </h2>
               </div>
@@ -170,17 +159,19 @@ export function SourceBacktracker() {
                 <button
                   type="button"
                   onClick={() => void toggleFavorite(card.id)}
-                  className={`rounded-full p-2 transition-colors hover:bg-accent-soft ${
+                  className={`flex h-11 w-11 items-center justify-center ${
                     card.favorite ? 'text-amber-600 dark:text-amber-400' : 'text-ink-muted'
                   }`}
-                  title="Toggle favorite"
+                  aria-label="Favorite"
+                  aria-pressed={card.favorite}
                 >
                   <Star className={`h-4 w-4 ${card.favorite ? 'fill-current' : ''}`} />
                 </button>
                 <button
                   type="button"
                   onClick={closeDrawer}
-                  className="rounded-full p-2 text-ink-muted transition-colors hover:bg-accent-soft hover:text-ink"
+                  aria-label="Close"
+                  className="flex h-11 w-11 items-center justify-center"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -189,19 +180,19 @@ export function SourceBacktracker() {
 
             <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
               {/* Saved surrounding context */}
-              <div className={`rounded-xl border border-border p-5 stock-${card.stockColor}`}>
-                <p className="mb-2 font-hand text-lg text-ink-muted">
-                  {card.author}
-                  {card.locator.page ? ` · page ${card.locator.page}` : ''}
-                  {card.locator.chapter ? ` · ${card.locator.chapter}` : ''}
+              <div className={`p-5 stock-${card.stockColor}`}>
+                <p className="mb-3 text-base">
+                  {authorName(card.author)}
+                  {card.locator.page ? `, page ${card.locator.page}` : ''}
+                  {card.locator.chapter ? `, ${card.locator.chapter}` : ''}
                 </p>
                 {card.locator.contextBefore && (
                   <p className="mb-2 font-serif text-[15px] leading-relaxed text-ink-muted">
                     …{card.locator.contextBefore}
                   </p>
                 )}
-                <blockquote className="rounded-md bg-amber-200/35 px-3 py-2 font-serif text-[19px] leading-relaxed text-ink dark:bg-amber-500/20">
-                  “<FormattedQuote text={card.text} />”
+                <blockquote className="font-hand text-[20px] leading-[1.42]">
+                  <FormattedQuote text={card.text} />
                 </blockquote>
                 {card.locator.contextAfter && (
                   <p className="mt-2 font-serif text-[15px] leading-relaxed text-ink-muted">
@@ -210,22 +201,17 @@ export function SourceBacktracker() {
                 )}
               </div>
 
-              {/* Editable personal marginalia reflection */}
+              {/* The reader’s own words */}
               <div>
-                <label className="mb-1.5 block font-hand text-xl text-ink-soft">
-                  Your marginalia note
-                </label>
-                <textarea
-                  value={noteDraft}
-                  onChange={(e) => setNoteDraft(e.target.value)}
-                  onBlur={() => {
-                    if (noteDraft !== card.reflection) {
-                      void updateCard(card.id, { reflection: noteDraft });
-                    }
-                  }}
+                <p className="mb-1.5 font-hand text-xl">Say it your way</p>
+                <DraftField
+                  key={card.id}
+                  aria-label="Say it your way"
+                  value={card.reflection}
+                  onSave={(reflection) => void updateCard(card.id, { reflection })}
                   rows={3}
-                  placeholder="Why did this line stop you? Write a quiet thought…"
-                  className="w-full rounded-xl border border-border bg-card px-4 py-3 font-note text-[17px] text-ink placeholder:text-ink-muted/60 focus:border-accent focus:outline-none"
+                  placeholder="Write it as if you were explaining it to a friend"
+                  className="field w-full"
                 />
               </div>
 
@@ -233,10 +219,10 @@ export function SourceBacktracker() {
               {hasPdfBlob && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-sans text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted">
-                      <BookOpen className="h-3.5 w-3.5" /> Original PDF Page
+                    <span className="inline-flex items-center gap-1.5 font-sans text-[14px] font-medium text-ink-muted">
+                      <BookOpen className="h-3.5 w-3.5" /> The page in your PDF
                     </span>
-                    <div className="flex items-center gap-2 font-sans text-xs text-ink-soft">
+                    <div className="flex items-center gap-2 font-sans text-[15px] text-ink-soft">
                       <button
                         type="button"
                         disabled={pdfPage <= 1}
@@ -278,16 +264,12 @@ export function SourceBacktracker() {
                 </button>
               )}
 
-              {/* Related quotes ("Echoes from other books") */}
-              <div className="space-y-3 border-t border-border pt-5">
+                            <div className="space-y-3 border-t border-border pt-5">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-accent" />
-                  <h3 className="font-hand text-2xl text-ink">Echoes from other books</h3>
+                                    <h3 className="font-hand text-xl">It sounds like these, from other books</h3>
                 </div>
                 {echoes.length === 0 ? (
-                  <p className="font-serif text-[15px] italic text-ink-muted">
-                    No strong cross-book match yet — semantic AI echoes are planned next so only genuinely connected quotes appear here.
-                  </p>
+                  <p className="text-base">Nothing from another book is close to this one yet.</p>
                 ) : (
                   <div className="space-y-3">
                     {echoes.map(({ card: echo, sharedThemes, sharedWords }) => (
@@ -295,16 +277,16 @@ export function SourceBacktracker() {
                         key={echo.id}
                         type="button"
                         onClick={() => openBacktrack(echo.id)}
-                        className={`block w-full rounded-xl border border-border p-4 text-left transition-all hover:border-accent/50 hover:shadow-card stock-${echo.stockColor}`}
+                        className={`block w-full p-4 text-left stock-${echo.stockColor}`}
                       >
-                        <p className="font-serif text-[16px] leading-relaxed text-ink">
-                          “<FormattedQuote text={echo.text} />”
+                        <p className="font-hand text-[17px] leading-[1.4]">
+                          <FormattedQuote text={echo.text} />
                         </p>
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-ink-muted">
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[14px] text-ink-muted">
                           <span className="font-serif">
-                            <em>{echo.bookTitle}</em> · {echo.author}
+                            {echo.bookTitle}, {authorName(echo.author)}
                           </span>
-                          <span className="inline-flex items-center gap-1 font-sans text-[10px] uppercase tracking-wider text-accent">
+                          <span className="inline-flex items-center gap-1 font-sans text-[14px] text-accent">
                             <Link2 className="h-3 w-3" />
                             {sharedThemes
                               .map((id) => themes.find((t) => t.id === id)?.name)

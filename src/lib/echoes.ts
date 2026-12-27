@@ -13,7 +13,7 @@ const STOP_WORDS = new Set([
   'people', 'world', 'other', 'those', 'these', 'without', 'nothing', 'something',
 ]);
 
-function tokenize(text: string): Set<string> {
+export function contentWords(text: string): Set<string> {
   const words = text
     .replace(/==([^=\n]+)==/g, '$1')
     .replace(/__([^_\n]+)__/g, '$1')
@@ -38,7 +38,7 @@ export interface EchoResult {
  * Full semantic AI embeddings will replace this later.
  */
 export function findEchoes(target: Card, allCards: Card[], limit = 3): EchoResult[] {
-  const targetTokens = tokenize(`${target.text} ${target.reflection}`);
+  const targetTokens = contentWords(`${target.text} ${target.reflection}`);
   if (targetTokens.size === 0) return [];
   const targetThemes = new Set(target.themes);
 
@@ -49,7 +49,7 @@ export function findEchoes(target: Card, allCards: Card[], limit = 3): EchoResul
     // Only surface genuine cross-book echoes (never echo the same book back as filler)
     if (candidate.bookId === target.bookId) continue;
 
-    const candidateTokens = tokenize(`${candidate.text} ${candidate.reflection}`);
+    const candidateTokens = contentWords(`${candidate.text} ${candidate.reflection}`);
     const sharedWords: string[] = [];
     for (const w of candidateTokens) {
       if (targetTokens.has(w)) sharedWords.push(w);

@@ -15,7 +15,6 @@ export function SettingsModal() {
   const open = useAppStore((s) => s.settingsModalOpen);
   const setOpen = useAppStore((s) => s.setSettingsModalOpen);
   const settings = useAppStore((s) => s.settings);
-  const updateSettings = useAppStore((s) => s.updateSettings);
   const updateGitHubSync = useAppStore((s) => s.updateGitHubSync);
   const refresh = useAppStore((s) => s.refresh);
   const notify = useAppStore((s) => s.notify);
@@ -58,14 +57,14 @@ export function SettingsModal() {
 
   const handleGitHubSync = async () => {
     setSyncing(true);
-    setSyncStatus('Talking calmly to GitHub…');
+    setSyncStatus('Talking to GitHub…');
     try {
       const res = await syncWithGitHub(settings.githubSync);
       updateGitHubSync({ lastSyncedAt: res.syncedAt });
       await refresh();
       audioEngine.play('celebrate');
       setSyncStatus(res.message);
-      notify('Cloud vault synced to your private GitHub repo!', 'joy');
+      notify('Synced.', 'joy');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sync failed.';
       setSyncStatus(msg);
@@ -94,12 +93,12 @@ export function SettingsModal() {
           >
             <div className="flex items-start justify-between">
               <div>
-                <h2 className="font-hand text-3xl text-ink">Vault Backup & Preferences</h2>
+                <h2 className="font-hand text-3xl text-ink">Backup and sync</h2>
                 <p className="font-serif text-[15px] text-ink-soft">
-                  Saved locally in <strong>this browser</strong> — export JSON or sync to move between laptops.
+                  Your quotes live in <strong>this browser</strong>. Clearing its data deletes them, so export a copy or turn on sync.
                 </p>
-                <p className="mt-1 font-sans text-[11px] text-ink-muted">
-                  This browser currently holds {booksCount} book{booksCount === 1 ? '' : 's'} · {cardsCount} highlight{cardsCount === 1 ? '' : 's'} · {themesCount} theme{themesCount === 1 ? '' : 's'}
+                <p className="mt-1 font-sans text-[14px] text-ink-muted">
+                  This browser currently holds {booksCount} book{booksCount === 1 ? '' : 's'}, {cardsCount} highlight{cardsCount === 1 ? '' : 's'}, {themesCount} theme{themesCount === 1 ? '' : 's'}
                 </p>
               </div>
               <button
@@ -126,68 +125,39 @@ export function SettingsModal() {
                     void installPrompt.prompt();
                     setInstallPrompt(null);
                   }}
-                  className="shrink-0 rounded-full bg-accent px-3.5 py-1.5 font-sans text-xs font-medium text-paper"
+                  className="shrink-0 rounded-full bg-accent px-3.5 py-1.5 font-sans text-[15px] font-medium text-paper"
                 >
                   Install
                 </button>
               </div>
             )}
 
-            {/* Paper & Ritual Preferences */}
-            <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-              <p className="font-sans text-[10px] font-medium uppercase tracking-[0.16em] text-ink-muted">
-                Desk Preferences
-              </p>
-              <label className="flex items-center justify-between font-serif text-[16px] text-ink">
-                <span>Show ruled 4×6 index-card lines</span>
-                <input
-                  type="checkbox"
-                  checked={settings.showRuledLines}
-                  onChange={(e) => updateSettings({ showRuledLines: e.target.checked })}
-                  className="h-4 w-4 accent-[#9e5a42]"
-                />
-              </label>
-              <label className="flex items-center justify-between font-serif text-[16px] text-ink">
-                <span>Incubation cooling period (days)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={60}
-                  value={settings.incubationDays}
-                  onChange={(e) =>
-                    updateSettings({ incubationDays: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                  className="w-16 rounded-lg border border-border bg-paper px-2 py-1 text-center font-sans text-xs text-ink"
-                />
-              </label>
-            </div>
-
             {/* One-click Local Backups */}
             <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-              <p className="font-sans text-[10px] font-medium uppercase tracking-[0.16em] text-ink-muted">
-                Portable Backups
+              <p className="font-sans text-[14px] font-medium text-ink-muted">
+                Keep a copy
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <button
                   type="button"
                   onClick={() => void downloadJsonBackup()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-paper px-3 py-2.5 font-sans text-xs text-ink-soft hover:border-accent/50 hover:text-ink"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-paper px-3 py-2.5 font-sans text-[15px] text-ink-soft hover:border-accent/50 hover:text-ink"
                 >
-                  <Download className="h-3.5 w-3.5" /> Export JSON
+                  <Download className="h-3.5 w-3.5" /> Save a backup
                 </button>
                 <button
                   type="button"
                   onClick={() => void downloadMarkdownVaultZip()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-paper px-3 py-2.5 font-sans text-xs text-ink-soft hover:border-accent/50 hover:text-ink"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-paper px-3 py-2.5 font-sans text-[15px] text-ink-soft hover:border-accent/50 hover:text-ink"
                 >
-                  <FileArchive className="h-3.5 w-3.5" /> Markdown ZIP
+                  <FileArchive className="h-3.5 w-3.5" /> Save as Markdown
                 </button>
                 <button
                   type="button"
                   onClick={() => importRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-paper px-3 py-2.5 font-sans text-xs text-ink-soft hover:border-accent/50 hover:text-ink"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-paper px-3 py-2.5 font-sans text-[15px] text-ink-soft hover:border-accent/50 hover:text-ink"
                 >
-                  <Upload className="h-3.5 w-3.5" /> Restore JSON
+                  <Upload className="h-3.5 w-3.5" /> Restore a backup
                 </button>
                 <input
                   ref={importRef}
@@ -208,13 +178,13 @@ export function SettingsModal() {
               >
                 <div className="flex items-center gap-2">
                   <Github className="h-3.5 w-3.5 text-ink-muted" />
-                  <span className="font-sans text-[11px] font-medium uppercase tracking-[0.12em] text-ink-soft">
-                    Private GitHub Sync (Optional · Later)
+                  <span className="font-sans text-[14px] font-medium text-ink-soft">
+                    Sync through a private GitHub repository
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   {settings.githubSync.lastSyncedAt && (
-                    <span className="font-sans text-[10px] text-emerald-700 dark:text-emerald-400">
+                    <span className="font-sans text-[14px] text-emerald-700 dark:text-emerald-400">
                       Synced {formatShortDate(settings.githubSync.lastSyncedAt)}
                     </span>
                   )}
@@ -235,24 +205,24 @@ export function SettingsModal() {
                         setOpen(false);
                         setSyncWizardOpen(true);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-3.5 py-1.5 font-sans text-xs font-medium text-accent hover:bg-accent hover:text-paper"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-3.5 py-1.5 font-sans text-[15px] font-medium text-accent hover:bg-accent hover:text-paper"
                     >
-                      <Sparkles className="h-3.5 w-3.5" /> Guided 2-Min Setup Wizard
+                      <Sparkles className="h-3.5 w-3.5" /> Set it up step by step
                     </button>
 
-                    <label className="inline-flex items-center gap-2 font-sans text-xs text-ink-soft">
+                    <label className="inline-flex items-center gap-2 font-sans text-[15px] text-ink-soft">
                       <input
                         type="checkbox"
                         checked={settings.githubSync.autoSync}
                         onChange={(e) => updateGitHubSync({ autoSync: e.target.checked })}
-                        className="h-4 w-4 accent-[#9e5a42]"
+                        className="h-4 w-4 accent-[#B5321A]"
                       />
-                      Auto-sync
+                      Sync by itself
                     </label>
                   </div>
 
                   <p className="font-serif text-[14px] leading-relaxed text-ink-soft">
-                    Commit your library as versioned JSON to a <strong>private</strong> GitHub repository so your second brain lives on the cloud forever. Your token stays strictly inside this browser.
+                    Your vault is saved to a <strong>private</strong> repository of yours, so every device can share it. The token stays in this browser.
                   </p>
 
                   <div className="grid grid-cols-2 gap-2.5">
@@ -261,28 +231,28 @@ export function SettingsModal() {
                       value={settings.githubSync.owner}
                       onChange={(e) => updateGitHubSync({ owner: e.target.value })}
                       placeholder="GitHub username"
-                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
                     />
                     <input
                       type="text"
                       value={settings.githubSync.repo}
                       onChange={(e) => updateGitHubSync({ repo: e.target.value })}
                       placeholder="Private repo name"
-                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
                     />
                     <input
                       type="text"
                       value={settings.githubSync.branch}
                       onChange={(e) => updateGitHubSync({ branch: e.target.value })}
                       placeholder="Branch (main)"
-                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
                     />
                     <input
                       type="text"
                       value={settings.githubSync.folder}
                       onChange={(e) => updateGitHubSync({ folder: e.target.value })}
                       placeholder="Folder (vault)"
-                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
                     />
                   </div>
                   <input
@@ -290,17 +260,17 @@ export function SettingsModal() {
                     value={settings.githubSync.token}
                     onChange={(e) => updateGitHubSync({ token: e.target.value })}
                     placeholder="Fine-grained PAT (Contents: Read & Write on that private repo)"
-                    className="w-full rounded-lg border border-border bg-paper px-3 py-2 font-sans text-xs text-ink focus:border-accent focus:outline-none"
+                    className="w-full rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
                   />
 
                   <button
                     type="button"
                     disabled={syncing}
                     onClick={() => void handleGitHubSync()}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2.5 font-sans text-xs font-medium text-paper transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2.5 font-sans text-[15px] font-medium text-paper transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     <Cloud className="h-4 w-4" />
-                    {syncing ? 'Syncing…' : 'Merge & Commit to GitHub'}
+                    {syncing ? 'Syncing…' : 'Sync now'}
                   </button>
 
                   {syncStatus && (
