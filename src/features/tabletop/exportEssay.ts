@@ -1,5 +1,5 @@
 import type { Card, TabletopBoard } from '../../db/schema';
-import { authorName } from '../../lib/vault';
+import { authorName, isOwnThought } from '../../lib/vault';
 
 /**
  * Pure generator turning a Tabletop synthesis board into a clean, publication-ready Markdown essay
@@ -18,6 +18,11 @@ export function buildBoardEssayMarkdown(board: TabletopBoard, cards: Card[]): st
   lines.push(`# ${board.title}`);
   lines.push('');
 
+  if (board.claim?.trim()) {
+    lines.push(`*${board.claim.trim()}*`);
+    lines.push('');
+  }
+
   if (board.intro.trim()) {
     lines.push(board.intro.trim());
     lines.push('');
@@ -27,24 +32,28 @@ export function buildBoardEssayMarkdown(board: TabletopBoard, cards: Card[]): st
   const sourceIndex = new Map<string, number>();
 
   for (const { item, card } of ordered) {
-    const loc = card.locator.page ? `p. ${card.locator.page}` : card.locator.chapter ?? '';
-    const key = `${card.bookTitle}|${card.author}|${loc}`;
-    let num = sourceIndex.get(key);
-    if (!num) {
-      num = sources.length + 1;
-      sourceIndex.set(key, num);
-      sources.push({
-        key,
-        label: `*${card.bookTitle}*${authorName(card.author) && ` — ${card.author}`}${loc ? ` (${loc})` : ''}`,
-      });
-    }
-
     if (card.reflection.trim()) {
       lines.push(card.reflection.trim());
       lines.push('');
     }
 
-    lines.push(`> ${card.text} [${num}]`);
+    if (isOwnThought(card)) {
+      lines.push(card.text.trim());
+    } else {
+      const loc = card.locator.page ? `p. ${card.locator.page}` : card.locator.chapter ?? '';
+      const key = `${card.bookTitle}|${card.author}|${loc}`;
+      let num = sourceIndex.get(key);
+      if (!num) {
+        num = sources.length + 1;
+        sourceIndex.set(key, num);
+        sources.push({
+          key,
+          label: `*${card.bookTitle}*${authorName(card.author) && ` — ${card.author}`}${loc ? ` (${loc})` : ''}`,
+        });
+      }
+
+      lines.push(`> ${card.text} [${num}]`);
+    }
     lines.push('');
 
     if (item.bridgeNote.trim()) {

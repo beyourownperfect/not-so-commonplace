@@ -1,38 +1,49 @@
-import {
-  closestCenter,
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core';
-import {
-  arrayMove,
-  horizontalListSortingStrategy,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-} from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-import { GripVertical } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { arrayMove } from '@dnd-kit/sortable';
+import { useEffect, useMemo, useState } from 'react';
 import { audioEngine } from '../../audio/engine';
 import { DraftField } from '../../components/DraftField';
 import { FormattedQuote } from '../../components/FormattedQuote';
 import { db } from '../../db/database';
 import type { BoardItem, Card, TabletopBoard } from '../../db/schema';
-import { slugify, uid } from '../../lib/text';
-import { count, sourceLine, visibleCards } from '../../lib/vault';
+import { laidOver, slugify, uid } from '../../lib/text';
+import { count, OWN_BOOK, sourceLine, visibleCards } from '../../lib/vault';
 import { useAppStore } from '../../store/useAppStore';
 import { triggerDownload } from '../sync/backup';
-import { inOrder, movedNotes, renumber, withoutItems, type MovedNotes } from './boardItems';
+import {
+  chapterGaps,
+  fieldId,
+  firstWords,
+  inOrder,
+  movedNotes,
+  renumber,
+  withoutItems,
+  type Entry,
+  type Gap,
+  type MovedNotes,
+} from './boardItems';
+import { recallClaim, rememberClaim } from './claims';
+import { CardList } from './CardList';
+import { ChapterSheet } from './ChapterSheet';
 import { buildBoardEssayMarkdown } from './exportEssay';
 
-interface Entry {
-  item: BoardItem;
-  card: Card;
+/** The parts of a board that setting a card aside changes, and that Undo puts back. */
+type Contents = Required<Pick<TabletopBoard, 'intro' | 'items' | 'aside'>>;
+const contents = (b: TabletopBoard): Contents => ({ intro: b.intro, items: b.items, aside: b.aside ?? [] });
+
+const claimOf = (b: TabletopBoard) => b.claim ?? recallClaim(b.id) ?? '';
+
+function gapLine(gaps: Gap[]): string {
+  const of = (kind: Gap['kind']) => gaps.filter((g) => g.kind === kind).length;
+  const words = of('words');
+  const joins = of('join');
+  const parts = [
+    of('claim') && 'the sentence above',
+    words && `your words on ${count(words, 'card')}`,
+    joins && count(joins, 'joining thought'),
+  ].filter(Boolean) as string[];
+  if (parts.length === 0) return 'No gaps left. Read it through as a chapter.';
+  const last = parts.pop();
+  return `Still to write: ${parts.length > 0 ? `${parts.join(', ')} and ${last}` : last}.`;
 }
 
 export function TabletopView() {
@@ -122,410 +133,339 @@ function Board({ board }: { board: TabletopBoard }) {
   const books = useAppStore((s) => s.books);
   const cards = useAppStore((s) => s.cards);
   const editBoard = useAppStore((s) => s.editBoard);
+  const editCard = useAppStore((s) => s.editCard);
+  const createManualCard = useAppStore((s) => s.createManualCard);
   const deleteBoard = useAppStore((s) => s.deleteBoard);
   const openPrintModal = useAppStore((s) => s.openPrintModal);
   const notify = useAppStore((s) => s.notify);
-  const [chapter, setChapter] = useState(false);
+  const [reading, setReading] = useState(false);
   const [moved, setMoved] = useState<MovedNotes>({});
-  const [removed, setRemoved] = useState<{
-    before: Pick<TabletopBoard, 'intro' | 'items'>;
-    after: Pick<TabletopBoard, 'intro' | 'items'>;
-    hadNote: boolean;
-  } | null>(null);
+  const [setAside, setSetAside] = useState<{ before: Contents; after: Contents; hadNote: boolean } | null>(null);
+  /** The box to bring into view and write in, once it is on screen. */
+  const [target, setTarget] = useState<string | null>(null);
 
-  const entries = useMemo<Entry[]>(() => {
-    const byId = new Map(cards.map((c) => [c.id, c]));
-    return inOrder(board.items).flatMap((item) => {
-      const card = byId.get(item.cardId);
-      return card ? [{ item, card }] : [];
+  const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
+  const entries = useMemo<Entry[]>(
+    () =>
+      inOrder(board.items).flatMap((item) => {
+        const card = byId.get(item.cardId);
+        return card ? [{ item, card }] : [];
+      }),
+    [board, byId],
+  );
+  const onTable = new Set(entries.map((e) => e.card.id));
+  const aside = (board.aside ?? []).flatMap((id) => {
+    const card = byId.get(id);
+    return card && card.status !== 'trash' && !onTable.has(id) ? [card] : [];
+  });
+  const claim = claimOf(board);
+  const gaps = chapterGaps(claim, entries);
+
+  useEffect(() => {
+    if (board.claim !== undefined) rememberClaim(board.id, board.claim);
+  }, [board.id, board.claim]);
+
+  useEffect(() => {
+    if (!target || reading) return;
+    const box = document.getElementById(target);
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box?.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+    box?.focus({ preventScroll: true });
+    setTarget(null);
+  }, [target, reading]);
+
+  const nextGap = () => {
+    // Words typed a moment ago may not be saved yet, so look at the boxes too
+    const open = gaps.find((g) => {
+      const box = document.getElementById(g.field);
+      return !(box instanceof HTMLTextAreaElement && box.value.trim());
     });
-  }, [board, cards]);
+    if (!open) return;
+    setReading(false);
+    setTarget(open.field);
+  };
 
-  const editItems = (change: (items: BoardItem[]) => BoardItem[]) => {
-    setRemoved(null);
-    return editBoard(board.id, (b) => {
-      const items = renumber(change(inOrder(b.items)));
-      setMoved((known) => movedNotes(b.items, items, known));
-      return { items };
+  const edit = (change: (stored: TabletopBoard) => Partial<TabletopBoard>) => {
+    setSetAside(null);
+    void editBoard(board.id, (b) => {
+      const recalled = b.claim === undefined ? recallClaim(b.id) : undefined;
+      return { ...(recalled !== undefined && { claim: recalled }), ...change(b) };
     });
   };
 
+  const editItems = (change: (items: BoardItem[]) => BoardItem[]) =>
+    edit((b) => {
+      const items = renumber(change(inOrder(b.items)));
+      const on = new Set(items.map((i) => i.cardId));
+      setMoved((known) => movedNotes(b.items, items, known));
+      return { items, ...(b.aside && { aside: b.aside.filter((id) => !on.has(id)) }) };
+    });
+
   const settle = (itemId: string) => setMoved(({ [itemId]: _, ...rest }) => rest);
 
-  const setBridge = (itemId: string, bridgeNote: string) => {
+  const setBridge = (itemId: string, note: string, from: string) => {
     settle(itemId);
-    setRemoved(null);
-    void editBoard(board.id, (b) => ({
-      items: b.items.map((i) => (i.id === itemId ? { ...i, bridgeNote } : i)),
+    edit((b) => ({
+      items: b.items.map((i) => (i.id === itemId ? { ...i, bridgeNote: laidOver(i.bridgeNote, from, note) } : i)),
     }));
   };
 
   const move = (from: string, to: string) => {
     audioEngine.play('flip');
-    void editItems((items) => {
+    editItems((items) => {
       const a = items.findIndex((i) => i.id === from);
       const b = items.findIndex((i) => i.id === to);
       return a < 0 || b < 0 ? items : arrayMove(items, a, b);
     });
   };
 
-  const remove = (itemId: string) => {
+  const putOn = (cardId: string) => {
+    audioEngine.play('chink');
+    editItems((items) =>
+      items.some((i) => i.cardId === cardId)
+        ? items
+        : [...items, { id: uid('bi'), cardId, bridgeNote: '', order: items.length }],
+    );
+  };
+
+  const putAside = ({ item, card }: Entry) => {
     audioEngine.play('plop');
     void editBoard(board.id, (b) => {
-      const before = { intro: b.intro, items: b.items };
-      const after = withoutItems(b, (i) => i.id === itemId);
-      const hadNote = Boolean(b.items.find((i) => i.id === itemId)?.bridgeNote.trim());
+      const before = contents(b);
+      const after = {
+        ...withoutItems(b, (i) => i.id === item.id),
+        aside: [card.id, ...(b.aside ?? []).filter((id) => id !== card.id)],
+      };
+      const hadNote = Boolean(b.items.find((i) => i.id === item.id)?.bridgeNote.trim());
       setMoved((known) => movedNotes(b.items, after.items, known));
-      setRemoved({ before, after, hadNote });
+      setSetAside({ before, after, hadNote });
       return after;
     });
   };
 
-  const undoRemove = () => {
-    if (!removed) return;
-    setRemoved(null);
+  const undo = () => {
+    if (!setAside) return;
+    setSetAside(null);
     void editBoard(board.id, (b) => {
       // Anything written since would be lost, so leave the board alone
-      if (JSON.stringify({ intro: b.intro, items: b.items }) !== JSON.stringify(removed.after)) {
-        notify('This chapter has changed since, so put the card back from the list below.', 'warn');
+      if (JSON.stringify(contents(b)) !== JSON.stringify(setAside.after)) {
+        notify('This chapter has changed since. The card is under Set aside.', 'warn');
         return null;
       }
-      setMoved((known) => movedNotes(b.items, removed.before.items, known));
-      return removed.before;
+      setMoved((known) => movedNotes(b.items, setAside.before.items, known));
+      return setAside.before;
     });
+  };
+
+  const addThought = async (text: string) => {
+    const card = await createManualCard({
+      ...OWN_BOOK,
+      text,
+      kind: 'reflection',
+      themes: [],
+      stockColor: 'cream',
+    });
+    putOn(card.id);
   };
 
   const exportChapter = async () => {
     // Read what is stored, so words saved a moment ago are included
-    const fresh = (await db.boards.get(board.id)) ?? board;
+    const [fresh, freshCards] = await Promise.all([db.boards.get(board.id), db.cards.toArray()]);
     triggerDownload(
-      new Blob([buildBoardEssayMarkdown(fresh, cards)], { type: 'text/markdown;charset=utf-8' }),
-      `${slugify(fresh.title) || 'chapter'}.md`,
+      new Blob([buildBoardEssayMarkdown({ ...(fresh ?? board), claim: claimOf(fresh ?? board) }, freshCards)], { type: 'text/markdown;charset=utf-8' }),
+      `${slugify(board.title) || 'chapter'}.md`,
     );
     audioEngine.play('chink');
     notify('Chapter exported.', 'joy');
   };
 
-  const onTable = new Set(entries.map((e) => e.card.id));
-  const tab = 'min-h-[44px] rounded-full px-4 text-base font-semibold sm:px-5';
+  const writtenFor = (itemId: string) => {
+    if (!(itemId in moved)) return undefined;
+    if (moved[itemId] === null) return 'Written as your closing';
+    const meant = byId.get(moved[itemId]!);
+    return meant ? `Written to lead to “${firstWords(meant)}”` : 'Written for a card that is gone';
+  };
 
   return (
     <>
       <section className="bg-teal text-white">
-        <div className="wrap flex flex-col gap-6 pb-10 pt-7">
-          <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3.5">
-            <h1 className="min-w-0 flex-[1_1_320px]">
-              <DraftField
-                value={board.title}
-                required
-                maxLength={120}
-                rows={board.title.length > 26 ? 2 : 1}
-                aria-label="Title"
-                onSave={(title) => void editBoard(board.id, () => ({ title: title.replace(/\s+/g, ' ').trim() }))}
-                className="title-xl block w-full resize-none bg-transparent max-sm:text-[26px]"
-              />
-            </h1>
-            <div role="group" aria-label="View" className="flex rounded-full border-2 border-white p-[3px]">
-              {[
-                { on: !chapter, label: 'On the table', set: false },
-                { on: chapter, label: 'As a chapter', set: true },
-              ].map((v) => (
-                <button
-                  key={v.label}
-                  type="button"
-                  aria-pressed={v.on}
-                  onClick={() => setChapter(v.set)}
-                  className={`${tab} ${v.on ? 'bg-white text-pine' : ''}`}
-                >
-                  {v.label}
-                </button>
-              ))}
+        <div className="wrap flex flex-col gap-5 pb-8 pt-7">
+          <h1>
+            <DraftField
+              value={board.title}
+              required
+              maxLength={120}
+              rows={board.title.length > 26 ? 2 : 1}
+              aria-label="Title"
+              onSave={(title) => edit(() => ({ title: title.replace(/\s+/g, ' ').trim() }))}
+              className="title-xl block w-full resize-none bg-transparent max-sm:text-[26px]"
+            />
+          </h1>
+          <label className="flex max-w-[820px] flex-col gap-1 text-base font-semibold">
+            What I want to say, in one sentence
+            <DraftField
+              id={fieldId('claim')}
+              value={claim}
+              rows={claim.length > 60 ? 2 : 1}
+              onSave={(next, from) => edit((b) => ({ claim: laidOver(claimOf(b), from, next) }))}
+              className="block w-full resize-y border-0 border-b-2 border-white bg-transparent pb-2 pt-1 font-hand text-[21px] leading-[1.35] sm:text-[23px]"
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <p className="text-[17px]">{entries.length === 0 ? 'Next, pick cards from the list below.' : gapLine(gaps)}</p>
+            {entries.length > 0 && gaps.length > 0 && (
+              <button type="button" onClick={nextGap} className="btn-sun">
+                Take me to the next gap
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="on-color bg-stock-cream">
+        <div className="wrap grid items-start gap-x-9 gap-y-8 pb-12 pt-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,9fr)]">
+          <div className="flex min-w-0 flex-col gap-7 lg:sticky lg:top-0 lg:max-h-screen lg:overflow-y-auto lg:p-1.5">
+            <div className="flex flex-col gap-3">
+              <h2 className="font-hand text-[26px]">On the table</h2>
+              {setAside && (
+                <div role="status" className="flex flex-wrap items-center gap-x-4 bg-white px-4 py-1 text-base">
+                  <p>
+                    Set aside.
+                    {setAside.hadNote &&
+                      ` Its note is kept, ${setAside.after.intro === setAside.before.intro ? 'after the card before it' : 'in your opening'}.`}
+                  </p>
+                  <button type="button" onClick={undo} className="btn-text">
+                    Undo
+                  </button>
+                </div>
+              )}
+              {entries.length > 0 && (
+                <CardList
+                  entries={entries}
+                  onMove={move}
+                  onAside={putAside}
+                  onOpen={(itemId) => {
+                    setReading(false);
+                    setTarget(fieldId('words', itemId));
+                  }}
+                />
+              )}
+              <AddThought onAdd={(text) => void addThought(text)} />
             </div>
+
+            {aside.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <h2 className="font-hand text-[26px]">Set aside</h2>
+                {aside.map((card) => (
+                  <div key={card.id} className="border-2 border-ink px-4 pt-3">
+                    <p className="line-clamp-2 text-base leading-snug">
+                      <FormattedQuote text={card.text} />
+                    </p>
+                    <div className="flex flex-wrap gap-x-5">
+                      <button type="button" onClick={() => putOn(card.id)} className="btn-text text-[15px]">
+                        Put back
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => edit((b) => ({ aside: (b.aside ?? []).filter((id) => id !== card.id) }))}
+                        className="btn-text text-[15px]"
+                      >
+                        Take off the table
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
-          {removed && (
-            <div role="status" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[17px]">
-              <p>
-                Card removed.
-                {removed.hadNote &&
-                  ` Its note is kept, ${removed.after.intro === removed.before.intro ? 'after the card before it' : 'in your opening'}.`}
-              </p>
-              <button type="button" onClick={undoRemove} className="btn-text">
-                Undo
-              </button>
-            </div>
-          )}
-
-          {entries.length === 0 ? (
-            <p className="max-w-[560px] py-6 text-[18px] leading-normal">
-              Nothing on this table yet. Pick cards from the list below, then write what joins them.
-            </p>
-          ) : chapter ? (
-            <Chapter
-              board={board}
-              entries={entries}
-              onIntro={(intro) => {
-                setRemoved(null);
-                void editBoard(board.id, () => ({ intro }));
-              }}
-              onBridge={setBridge}
-              onExport={() => void exportChapter()}
-              onPrint={() => openPrintModal({ cards: entries.map((e) => e.card), title: board.title })}
-            />
-          ) : (
-            <>
-              <p className="max-w-[640px] text-[17px] leading-normal">
-                Drag the cards into the order of your argument. Between each pair, write the thought
-                that carries you across.
-              </p>
-              <Table
-                entries={entries}
-                onMove={move}
-                onBridge={setBridge}
-                moved={moved}
-                onSettle={settle}
-                onRemove={remove}
-              />
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => {
+          <ChapterSheet
+            intro={board.intro}
+            claim={claim}
+            entries={entries}
+            reading={reading}
+            onReading={setReading}
+            writtenFor={writtenFor}
+            onSettle={settle}
+            onIntro={(next, from) => edit((b) => ({ intro: laidOver(b.intro, from, next) }))}
+            onBridge={setBridge}
+            onWords={(id, next, from) => {
+              setSetAside(null);
+              void editCard(id, (c) => ({ reflection: laidOver(c.reflection, from, next) }));
+            }}
+            onThought={(id, next, from) => {
+              setSetAside(null);
+              void editCard(id, (c) => ({ text: laidOver(c.text, from, next) }));
+            }}
+            onExport={() => void exportChapter()}
+            onPrint={() => openPrintModal({ cards: entries.map((e) => e.card), title: board.title })}
+            onDelete={() => {
               if (window.confirm(`Delete “${board.title}”? The cards themselves stay.`)) {
                 void deleteBoard(board.id);
               }
             }}
-            className="btn-text self-start"
-          >
-            Delete this chapter
-          </button>
+          />
         </div>
       </section>
+
       <MoreCards
-        cards={visibleCards(cards, books).filter((c) => c.status === 'kept' && !onTable.has(c.id))}
+        cards={visibleCards(cards, books).filter(
+          (c) => c.status === 'kept' && !onTable.has(c.id) && !aside.includes(c),
+        )}
         lead={entries.flatMap((e) => e.card.themes)}
-        onAdd={(card) => {
-          audioEngine.play('chink');
-          void editItems((items) =>
-            items.some((i) => i.cardId === card.id)
-              ? items
-              : [...items, { id: uid('bi'), cardId: card.id, bridgeNote: '', order: items.length }],
-          );
-        }}
+        onAdd={(card) => putOn(card.id)}
       />
     </>
   );
 }
 
-function Table({
-  entries,
-  onMove,
-  onBridge,
-  onRemove,
-  moved,
-  onSettle,
-}: {
-  entries: Entry[];
-  onMove: (from: string, to: string) => void;
-  onBridge: (itemId: string, note: string) => void;
-  onRemove: (itemId: string) => void;
-  moved: MovedNotes;
-  onSettle: (itemId: string) => void;
-}) {
-  const cards = useAppStore((s) => s.cards);
-  const writtenFor = (itemId: string) => {
-    if (!(itemId in moved)) return undefined;
-    const meant = cards.find((c) => c.id === moved[itemId]);
-    if (!meant) return moved[itemId] ? 'Written for a card that is gone' : 'Written as your closing';
-    const words = meant.text.replace(/==|__/g, '').split(/\s+/);
-    return `Written to lead to “${words.slice(0, 5).join(' ')}${words.length > 5 ? '…' : ''}”`;
-  };
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (over && active.id !== over.id) onMove(String(active.id), String(over.id));
-  };
+function AddThought({ onAdd }: { onAdd: (text: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="btn-line w-full">
+        Add a thought of my own
+      </button>
+    );
+  }
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={entries.map((e) => e.item.id)} strategy={horizontalListSortingStrategy}>
-        <div className="-mx-5 overflow-x-auto px-5 pb-3 sm:mx-0 sm:px-0">
-          <div className="flex min-h-[340px] w-max items-stretch">
-            {entries.map(({ item, card }, i) => (
-              <TableCard
-                key={item.id}
-                item={item}
-                card={card}
-                before={entries[i - 1]?.item.id}
-                after={entries[i + 1]?.item.id}
-                onMove={onMove}
-                onBridge={onBridge}
-                onRemove={onRemove}
-                writtenFor={writtenFor(item.id)}
-                onSettle={onSettle}
-              />
-            ))}
-          </div>
-        </div>
-      </SortableContext>
-    </DndContext>
-  );
-}
-
-function TableCard({
-  item,
-  card,
-  before,
-  after,
-  onMove,
-  onBridge,
-  onRemove,
-  writtenFor,
-  onSettle,
-}: Entry & {
-  before?: string;
-  after?: string;
-  onMove: (from: string, to: string) => void;
-  onBridge: (itemId: string, note: string) => void;
-  onRemove: (itemId: string) => void;
-  /** Set when the note was written before the cards around it changed. */
-  writtenFor?: string;
-  onSettle: (itemId: string) => void;
-}) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id: item.id });
-  const small =
-    'min-h-[44px] min-w-[44px] text-[15px] font-semibold underline underline-offset-4 disabled:no-underline disabled:opacity-40';
-  return (
-    <div
-      ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 5 : undefined }}
-      className="relative flex items-center"
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!text.trim()) return;
+        onAdd(text.trim());
+        setText('');
+        setOpen(false);
+      }}
+      className="flex flex-col gap-2 bg-white p-4"
     >
-      <article
-        className={`stock-${card.stockColor} flex h-full w-[256px] flex-col gap-3 px-5 pb-2 pt-2 ${
-          isDragging ? 'shadow-2xl' : ''
-        }`}
-      >
+      <label className="text-base font-semibold">
+        A thought of my own
+        <textarea
+          autoFocus
+          rows={3}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="field mt-1.5 resize-y py-2 font-normal"
+        />
+      </label>
+      <div className="flex flex-wrap items-center gap-x-5">
+        <button type="submit" disabled={!text.trim()} className="btn-dark">
+          Put on the table
+        </button>
         <button
           type="button"
-          ref={setActivatorNodeRef}
-          {...attributes}
-          {...listeners}
-          aria-label="Move this card"
-          className="-mx-5 flex min-h-[44px] cursor-grab touch-none items-center justify-center active:cursor-grabbing"
+          onClick={() => {
+            setText('');
+            setOpen(false);
+          }}
+          className="btn-text"
         >
-          <GripVertical aria-hidden="true" className="h-5 w-5 rotate-90" />
-        </button>
-        <p
-          tabIndex={card.text.length > 260 ? 0 : undefined}
-          className="max-h-[270px] overflow-y-auto font-hand text-[19px] leading-[1.38]"
-        >
-          <FormattedQuote text={card.text} />
-        </p>
-        <p className="text-[15px] leading-snug">{sourceLine(card)}</p>
-        {card.reflection && <p className="line-clamp-4 border-t-2 border-ink pt-2 text-base">{card.reflection}</p>}
-        <div className="mt-auto flex justify-between">
-          <button type="button" disabled={!before} onClick={() => before && onMove(item.id, before)} className={small}>
-            Earlier
-          </button>
-          <button type="button" onClick={() => onRemove(item.id)} className={small}>
-            Remove
-          </button>
-          <button type="button" disabled={!after} onClick={() => after && onMove(item.id, after)} className={small}>
-            Later
-          </button>
-        </div>
-      </article>
-      <div className="relative flex w-[184px] items-center justify-center">
-        <span
-          aria-hidden="true"
-          className={`absolute left-0 top-1/2 h-1 bg-sun ${after ? 'right-0' : 'right-1/2'}`}
-        />
-        <div className="relative w-[152px] bg-white text-[14px] text-pine">
-          <label className="flex flex-col font-bold">
-            <span className="px-3 pt-2.5">{after ? 'What joins them' : 'Closing thought'}</span>
-            <DraftField
-              value={item.bridgeNote}
-              rows={4}
-              onSave={(note) => onBridge(item.id, note)}
-              className="w-full resize-y bg-transparent px-3 pb-3 pt-1 text-base font-medium leading-[1.4]"
-            />
-          </label>
-          {writtenFor && (
-            <div className="bg-blush px-3 pt-2 leading-snug">
-              <p>{writtenFor}. Does it still fit?</p>
-              <button type="button" onClick={() => onSettle(item.id)} className="btn-text text-[14px]">
-                It fits
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Chapter({
-  board,
-  entries,
-  onIntro,
-  onBridge,
-  onExport,
-  onPrint,
-}: {
-  board: TabletopBoard;
-  entries: Entry[];
-  onIntro: (intro: string) => void;
-  onBridge: (itemId: string, note: string) => void;
-  onExport: () => void;
-  onPrint: () => void;
-}) {
-  const prose =
-    'block w-full resize-y border-l-4 border-sun bg-transparent pl-4 text-[19px] font-normal leading-[1.6] sm:text-[20px]';
-  const rows = (text: string) => Math.max(2, Math.ceil(text.length / 62) + text.split('\n').length - 1);
-  return (
-    <article className="on-color mx-auto flex w-full max-w-[760px] flex-col gap-5 bg-white px-5 py-7 sm:p-14">
-      <label className="flex flex-col gap-1.5 text-[15px] font-semibold">
-        Your opening
-        <DraftField value={board.intro} rows={rows(board.intro)} onSave={onIntro} className={prose} />
-      </label>
-      {entries.map(({ item, card }, i) => (
-        <div key={item.id} className="flex flex-col gap-5">
-          {card.reflection.trim() && (
-            <div className="flex flex-col gap-1.5">
-              <p className="text-[15px] font-semibold">In your words</p>
-              <p className="whitespace-pre-line text-[19px] leading-[1.6] sm:text-[20px]">{card.reflection}</p>
-            </div>
-          )}
-          <blockquote className="flex flex-col gap-1.5 sm:ml-7">
-            <p className="font-hand text-[20px] leading-[1.4] sm:text-[22px]">
-              <FormattedQuote text={card.text} />
-            </p>
-            <footer className="text-[15px]">{sourceLine(card)}</footer>
-          </blockquote>
-          <label className="flex flex-col gap-1.5 text-[15px] font-semibold">
-            {i === entries.length - 1 ? 'Your closing' : 'What joins this to the next'}
-            <DraftField
-              value={item.bridgeNote}
-              rows={rows(item.bridgeNote)}
-              onSave={(note) => onBridge(item.id, note)}
-              className={prose}
-            />
-          </label>
-        </div>
-      ))}
-      <div className="flex flex-wrap gap-3 pt-2">
-        <button type="button" onClick={onExport} className="btn-red">
-          Export the chapter
-        </button>
-        <button type="button" onClick={onPrint} className="btn-line">
-          Print the cards, 4 by 6
+          Cancel
         </button>
       </div>
-    </article>
+    </form>
   );
 }
 

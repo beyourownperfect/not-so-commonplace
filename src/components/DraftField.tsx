@@ -7,7 +7,8 @@ type Shared = Pick<
 
 interface DraftFieldProps extends Shared {
   value: string;
-  onSave: (next: string) => void;
+  /** `from` is the text the reader started typing over. */
+  onSave: (next: string, from: string) => void;
   /** One line when 0, otherwise a text area with this many rows. */
   rows?: number;
   maxLength?: number;
@@ -36,8 +37,9 @@ export function DraftField({ value, onSave, rows = 0, required, ...rest }: Draft
     if (s.required && !s.draft.trim()) return;
     s.dirty = false;
     if (s.draft === s.saved) return;
+    const from = s.saved;
     s.saved = s.draft;
-    s.onSave(s.draft);
+    s.onSave(s.draft, from);
   };
 
   useEffect(() => {

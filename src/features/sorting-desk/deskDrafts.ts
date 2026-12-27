@@ -1,4 +1,5 @@
 import type { Card } from '../../db/schema';
+import { bothNotes } from '../../lib/text';
 
 /** What the Desk shows: the stored card with the reader's unfiled changes laid over it. */
 export type DeskForm = Pick<
@@ -56,13 +57,6 @@ export function editDraft(
     else next[key] = { from, to };
   }
   return next as DeskDraft;
-}
-
-/** Two versions of the reader's own words. Neither is dropped unless the other contains it. */
-function bothNotes(stored: string, typed: string): string {
-  if (stored.includes(typed.trim())) return stored;
-  if (typed.includes(stored.trim())) return typed;
-  return `${stored.trimEnd()}\n\n${typed}`;
 }
 
 /**

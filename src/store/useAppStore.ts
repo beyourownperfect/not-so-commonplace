@@ -1,4 +1,4 @@
-import { isStarterCard } from '../lib/vault';
+import { isStarterCard, OWN_BOOK } from '../lib/vault';
 import { create } from 'zustand';
 import { audioEngine } from '../audio/engine';
 import { db, recordTombstone } from '../db/database';
@@ -121,6 +121,8 @@ interface AppState {
   addTheme: (name: string, stockColor?: CardStockColor) => Promise<Theme>;
   deleteTheme: (id: string) => Promise<{ themeName: string; untaggedCount: number }>;
   updateCard: (id: string, patch: Partial<Card>) => Promise<void>;
+  /** Changes a card from what is stored now, so an edit cannot undo one that just synced in. */
+  editCard: (id: string, change: (card: Card) => Partial<Card>) => Promise<void>;
   /** Files a card. `change` gets the card as stored at that moment and returns what to update. */
   keepCard: (id: string, change?: (card: Card) => Partial<Card>) => Promise<boolean>;
   toggleFavorite: (id: string) => Promise<void>;
@@ -434,6 +436,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     autoSync.schedulePush();
   },
 
+  editCard: async (id, change) => {
+    await db.transaction('rw', db.cards, async () => {
+      const card = await db.cards.get(id);
+      if (card) await db.cards.update(id, { ...change(card), updatedAt: new Date().toISOString() });
+    });
+    await get().refresh();
+    autoSync.schedulePush();
+  },
+
   keepCard: async (id, change) => {
     const now = new Date().toISOString();
     const nextTotal = get().stats.totalSorted + 1;
@@ -543,8 +554,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   createManualCard: async (input) => {
     const now = new Date().toISOString();
-    const bookTitle = input.bookTitle.trim() || 'Personal Notes';
-    const author = input.author.trim() || 'Me';
+    const bookTitle = input.bookTitle.trim() || OWN_BOOK.bookTitle;
+    const author = input.author.trim() || OWN_BOOK.author;
 
     let book = input.bookId ? get().books.find((b) => b.id === input.bookId) : undefined;
     if (!book) {

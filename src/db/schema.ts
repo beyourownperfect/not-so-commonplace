@@ -90,6 +90,10 @@ export const TabletopBoardSchema = z.object({
   title: z.string().min(1).max(120),
   intro: z.string().default(''),
   items: z.array(BoardItemSchema).default([]),
+  // Optional, so vaults from before these existed still load
+  claim: z.string().optional(),
+  /** Card ids kept beside the chapter but not in it. */
+  aside: z.array(z.string()).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

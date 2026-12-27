@@ -4,6 +4,12 @@ import { contentWords } from './echoes';
 /** Cards that shipped with older versions of the app. Nobody collected them. */
 export const isStarterCard = (c: Card) => c.id.startsWith('card_seed_');
 
+/** A card the reader wrote alone, with no book behind it. */
+export const isOwnThought = (c: Card) => c.bookTitle === OWN_BOOK.bookTitle && c.author === OWN_BOOK.author;
+
+/** Where cards without a book are kept. */
+export const OWN_BOOK = { bookTitle: 'Personal Notes', author: 'Me' };
+
 const STARTER_BOOKS = new Set(['book_meditations', 'book_walden', 'book_letters_stoic']);
 
 /** Books worth a place on the shelf: a starter book leaves with its last quote. */
