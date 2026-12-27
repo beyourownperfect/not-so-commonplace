@@ -3,7 +3,7 @@ import { authorName } from '../../lib/vault';
 
 /**
  * Pure generator turning a Tabletop synthesis board into a clean, publication-ready Markdown essay
- * with preserved inline emphasis, bridge prose, and numbered source bibliography.
+ * with the reader's own words, preserved inline emphasis, bridge prose, and numbered source bibliography.
  */
 export function buildBoardEssayMarkdown(board: TabletopBoard, cards: Card[]): string {
   const cardMap = new Map(cards.map((c) => [c.id, c]));
@@ -37,6 +37,11 @@ export function buildBoardEssayMarkdown(board: TabletopBoard, cards: Card[]): st
         key,
         label: `*${card.bookTitle}*${authorName(card.author) && ` — ${card.author}`}${loc ? ` (${loc})` : ''}`,
       });
+    }
+
+    if (card.reflection.trim()) {
+      lines.push(card.reflection.trim());
+      lines.push('');
     }
 
     lines.push(`> ${card.text} [${num}]`);
