@@ -119,7 +119,8 @@ interface AppState {
   addTheme: (name: string, stockColor?: CardStockColor) => Promise<Theme>;
   deleteTheme: (id: string) => Promise<{ themeName: string; untaggedCount: number }>;
   updateCard: (id: string, patch: Partial<Card>) => Promise<void>;
-  keepCard: (id: string, patch?: Partial<Card>) => Promise<boolean>;
+  /** Files a card. `change` gets the card as stored at that moment and returns what to update. */
+  keepCard: (id: string, change?: (card: Card) => Partial<Card>) => Promise<boolean>;
   toggleFavorite: (id: string) => Promise<void>;
   moveToTrash: (id: string) => Promise<void>;
   restoreFromTrash: (id: string) => Promise<void>;
@@ -406,14 +407,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     autoSync.schedulePush();
   },
 
-  keepCard: async (id, patch = {}) => {
+  keepCard: async (id, change) => {
     const now = new Date().toISOString();
     const nextTotal = get().stats.totalSorted + 1;
     const milestone = nextTotal > 0 && nextTotal % 5 === 0;
 
     await db.transaction('rw', [db.cards, db.meta], async () => {
+      const card = await db.cards.get(id);
       await db.cards.update(id, {
-        ...patch,
+        ...(card && change ? change(card) : {}),
         status: 'kept',
         incubatedAt: now,
         updatedAt: now,

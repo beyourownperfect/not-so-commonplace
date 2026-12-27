@@ -13,7 +13,15 @@ import {
 } from '../../db/schema';
 import { count, inReadingOrder, readProgress, sourceLine, visibleCards } from '../../lib/vault';
 import { useAppStore } from '../../store/useAppStore';
-import { clearDeskDraft, filingPatch, openDeskForm, saveDeskDraft, type DeskForm } from './deskDrafts';
+import {
+  clearDeskDraft,
+  deskForm,
+  editDraft,
+  filingPatch,
+  readDeskDraft,
+  saveDeskDraft,
+  type DeskDraft,
+} from './deskDrafts';
 
 const BATCH = 10;
 const KINDS = Object.keys(CARD_KIND_META) as CardKind[];
@@ -76,11 +84,13 @@ export function SortingDeskView() {
     }
   };
 
-  const file = (card: Card, form: DeskForm) =>
+  const file = (card: Card, draft: DeskDraft) =>
     step(async () => {
-      await keepCard(card.id, filingPatch(card, form, new Set(themes.map((t) => t.id))));
+      const known = new Set(themes.map((t) => t.id));
+      await keepCard(card.id, (stored) => filingPatch(stored, draft, known));
       clearDeskDraft(card.id);
-      const names = themes.filter((t) => form.themes.includes(t.id)).map((t) => t.name);
+      const filedOn = deskForm(card, draft).themes;
+      const names = themes.filter((t) => filedOn.includes(t.id)).map((t) => t.name);
       return { message: `Filed on ${names.join(' and ')}.` };
     });
 
@@ -213,29 +223,25 @@ function DeskCard({
   position: string;
   waiting: number;
   done: Done | null;
-  onFile: (card: Card, form: DeskForm) => Promise<void>;
+  onFile: (card: Card, draft: DeskDraft) => Promise<void>;
   onLetGo: (card: Card) => Promise<void>;
   onLater?: (card: Card) => Promise<void>;
 }) {
   const themes = useAppStore((s) => s.themes);
   const addTheme = useAppStore((s) => s.addTheme);
-  const [form, setForm] = useState(() => openDeskForm(card));
+  const [draft, setDraft] = useState(() => readDeskDraft(card.id));
+  const form = useMemo(() => deskForm(card, draft), [card, draft]);
   const [newTheme, setNewTheme] = useState('');
 
   const change = useCallback(
-    (patch: Partial<DeskForm>) =>
-      setForm((f) => {
-        const next = { ...f, ...patch };
+    (patch: Parameters<typeof editDraft>[2]) =>
+      setDraft((d) => {
+        const next = editDraft(d, card, patch);
         saveDeskDraft(card.id, next);
         return next;
       }),
-    [card.id],
+    [card],
   );
-
-  // Follow the stored passage, so a repair made while this card is open is not filed over
-  useEffect(() => {
-    setForm((f) => (f.textFrom === card.text ? f : { ...f, text: null, textFrom: card.text }));
-  }, [card.text]);
 
   const chosen = themes.filter((t) => form.themes.includes(t.id));
   const ready = chosen.length > 0;
@@ -261,7 +267,7 @@ function DeskCard({
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         if (!ready) return;
         e.preventDefault();
-        void onFile(card, form);
+        void onFile(card, draft);
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -271,9 +277,9 @@ function DeskCard({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [card, form, ready, change, onFile]);
+  }, [card, draft, ready, change, onFile]);
 
-  const text = form.text ?? card.text;
+  const { text } = form;
   const length = stripInlineMarkers(text).length;
   const size =
     length < 90
@@ -319,7 +325,7 @@ function DeskCard({
                 <Star className={`h-5 w-5 ${form.favorite ? 'fill-current' : ''}`} />
               </button>
             </div>
-            <PassageEditor text={text} edited={form.text !== null} onChange={(t) => change({ text: t })} />
+            <PassageEditor text={text} edited={text !== card.text} onChange={(t) => change({ text: t })} />
             <label className="mt-auto border-t-2 border-ink pt-4 font-hand text-[20px]">
               Now say it your way
               <textarea
@@ -475,7 +481,7 @@ function DeskCard({
               <button
                 type="button"
                 disabled={!ready}
-                onClick={() => void onFile(card, form)}
+                onClick={() => void onFile(card, draft)}
                 className="btn-red flex-[1.5] sm:flex-none"
               >
                 File the card

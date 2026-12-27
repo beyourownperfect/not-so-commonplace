@@ -7,7 +7,7 @@ import {
   type VaultExport,
 } from '../src/db/schema';
 import { buildGraph, endId } from '../src/features/graph/graphData';
-import { filingPatch, openDeskForm } from '../src/features/sorting-desk/deskDrafts';
+import { deskForm, editDraft, filingPatch } from '../src/features/sorting-desk/deskDrafts';
 import { mergeVaults } from '../src/features/sync/merge';
 import { formatRoute, parseRoute, type Route } from '../src/lib/route';
 import { authorName, bridgedPairs, quoteOfTheDay, readProgress, suggestForTheme } from '../src/lib/vault';
@@ -83,21 +83,51 @@ describe('page addresses', () => {
 
 describe('filing at the Desk', () => {
   const stored = card('c1', { themes: ['t1'], reflection: 'Mine' });
-  const known = new Set(['t1', 't2']);
+  const known = new Set(['t1', 't2', 't3']);
 
-  it('writes nothing for a card left as it was', () => {
-    expect(filingPatch(stored, openDeskForm(stored), known)).toEqual({});
+  it('writes nothing for a card left as it was, or changed and changed back', () => {
+    expect(filingPatch(stored, {}, known)).toEqual({});
+    const there = editDraft({}, stored, { kind: 'idea', reflection: 'Mine, but longer' });
+    const back = editDraft(there, stored, { kind: 'quote', reflection: null });
+    expect(back).toEqual({});
   });
 
   it('puts the reader’s words in the reflection and leaves the passage alone', () => {
-    const form = { ...openDeskForm(stored), reflection: 'Said my way ', themes: ['t1', 't2', 'gone'] };
-    expect(filingPatch(stored, form, known)).toEqual({ reflection: 'Said my way', themes: ['t1', 't2'] });
+    const draft = editDraft({}, stored, { reflection: 'Said my way ', themes: ['t1', 't2', 'gone'] });
+    expect(filingPatch(stored, draft, known)).toEqual({ reflection: 'Said my way', themes: ['t1', 't2'] });
   });
 
-  it('changes the passage only when it was edited, and never to nothing', () => {
-    const form = openDeskForm(stored);
-    expect(filingPatch(stored, { ...form, text: 'Trimmed' }, known)).toEqual({ text: 'Trimmed' });
-    expect(filingPatch(stored, { ...form, text: '  ' }, known)).toEqual({});
+  it('changes the passage only when it was edited, never to nothing, and never over a repair', () => {
+    const trimmed = editDraft({}, stored, { text: 'Trimmed' });
+    expect(filingPatch(stored, trimmed, known)).toEqual({ text: 'Trimmed' });
+    expect(filingPatch(stored, editDraft({}, stored, { text: '  ' }), known)).toEqual({});
+    expect(filingPatch({ ...stored, text: 'Repaired' }, trimmed, known)).toEqual({});
+  });
+
+  it('keeps a note and favorite added in Books after the card was touched at the Desk', () => {
+    const blank = card('c2');
+    const draft = editDraft({}, blank, { kind: 'craft' });
+    const now = { ...blank, reflection: 'A long note', favorite: true };
+    expect(deskForm(now, draft)).toMatchObject({ reflection: 'A long note', favorite: true, kind: 'craft' });
+    expect(filingPatch(now, draft, known)).toEqual({ kind: 'craft' });
+  });
+
+  it('keeps a note that arrives by sync while the card is open', () => {
+    const blank = card('c2');
+    const draft = editDraft({}, blank, { themes: ['t1'] });
+    const synced = { ...blank, reflection: 'Written on the phone', themes: ['t3'] };
+    expect(filingPatch(synced, draft, known)).toEqual({ themes: ['t3', 't1'] });
+  });
+
+  it('keeps both notes when it changed at the Desk and in the vault', () => {
+    const draft = editDraft({}, stored, { reflection: 'From the Desk' });
+    const synced = { ...stored, reflection: 'From the phone' };
+    expect(filingPatch(synced, draft, known)).toEqual({ reflection: 'From the phone\n\nFrom the Desk' });
+    // Typing on from the joined text does not join it a second time
+    const more = editDraft(draft, synced, { reflection: `${deskForm(synced, draft).reflection}, and more` });
+    expect(filingPatch(synced, more, known).reflection).toBe('From the phone\n\nFrom the Desk, and more');
+    // Clearing the note at the Desk does not clear one written elsewhere since
+    expect(filingPatch(synced, editDraft({}, stored, { reflection: '' }), known)).toEqual({});
   });
 });
 
