@@ -60,8 +60,8 @@ export function AudioControls() {
         }`}
         title={
           activeTrack === 'off'
-            ? 'Play Morning Garden Birds'
-            : `Playing ${AMBIENCE_META[activeTrack].label} — click to mute`
+            ? 'Play birdsong'
+            : `Playing ${AMBIENCE_META[activeTrack].label}. Press to stop`
         }
       >
         <span className={activeTrack !== 'off' ? 'animate-pulse' : ''}>
@@ -204,14 +204,14 @@ export function AudioControls() {
                       onClick={() => audioEngine.play('chink')}
                       className="rounded-lg border border-border py-1 font-note text-[15px] text-ink-soft hover:border-accent/40 hover:text-accent"
                     >
-                      Chink ✨
+                      Chink
                     </button>
                     <button
                       type="button"
                       onClick={() => audioEngine.play('oink')}
                       className="rounded-lg border border-border py-1 font-note text-[15px] text-ink-soft hover:border-accent/40 hover:text-accent"
                     >
-                      Oink 🐷
+                      Oink
                     </button>
                   </div>
                 </>

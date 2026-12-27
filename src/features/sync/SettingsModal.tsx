@@ -47,9 +47,9 @@ export function SettingsModal() {
       const res = await importVaultJson(text);
       await refresh();
       audioEngine.play('celebrate');
-      notify(`Merged ${res.books} books & ${res.cards} cards safely!`, 'joy');
+      notify(`Restored ${res.books} books and ${res.cards} quotes.`, 'joy');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Invalid backup JSON file.', 'warn');
+      notify(err instanceof Error ? err.message : 'That file is not a backup from this app.', 'warn');
     } finally {
       if (importRef.current) importRef.current.value = '';
     }
@@ -98,7 +98,7 @@ export function SettingsModal() {
                   Your quotes live in <strong>this browser</strong>. Clearing its data deletes them, so export a copy or turn on sync.
                 </p>
                 <p className="mt-1 font-sans text-[14px] text-ink-muted">
-                  This browser currently holds {booksCount} book{booksCount === 1 ? '' : 's'}, {cardsCount} highlight{cardsCount === 1 ? '' : 's'}, {themesCount} theme{themesCount === 1 ? '' : 's'}
+                  This browser currently holds {booksCount} book{booksCount === 1 ? '' : 's'}, {cardsCount} quote{cardsCount === 1 ? '' : 's'}, {themesCount} theme{themesCount === 1 ? '' : 's'}
                 </p>
               </div>
               <button
@@ -116,7 +116,7 @@ export function SettingsModal() {
                 <div className="flex items-center gap-2.5">
                   <Smartphone className="h-4 w-4 text-accent" />
                   <span className="font-serif text-[15px] text-ink">
-                    Install as an offline app on this device
+                    Install the app on this device
                   </span>
                 </div>
                 <button
@@ -226,42 +226,52 @@ export function SettingsModal() {
                   </p>
 
                   <div className="grid grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      value={settings.githubSync.owner}
-                      onChange={(e) => updateGitHubSync({ owner: e.target.value })}
-                      placeholder="GitHub username"
-                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={settings.githubSync.repo}
-                      onChange={(e) => updateGitHubSync({ repo: e.target.value })}
-                      placeholder="Private repo name"
-                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={settings.githubSync.branch}
-                      onChange={(e) => updateGitHubSync({ branch: e.target.value })}
-                      placeholder="Branch (main)"
-                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={settings.githubSync.folder}
-                      onChange={(e) => updateGitHubSync({ folder: e.target.value })}
-                      placeholder="Folder (vault)"
-                      className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
-                    />
+                    <label className="block text-base font-semibold">
+                      GitHub username
+                      <input
+                        type="text"
+                        value={settings.githubSync.owner}
+                        onChange={(e) => updateGitHubSync({ owner: e.target.value })}
+                        className="field mt-1.5 font-normal"
+                      />
+                    </label>
+                    <label className="block text-base font-semibold">
+                      Repository name
+                      <input
+                        type="text"
+                        value={settings.githubSync.repo}
+                        onChange={(e) => updateGitHubSync({ repo: e.target.value })}
+                        className="field mt-1.5 font-normal"
+                      />
+                    </label>
+                    <label className="block text-base font-semibold">
+                      Branch
+                      <input
+                        type="text"
+                        value={settings.githubSync.branch}
+                        onChange={(e) => updateGitHubSync({ branch: e.target.value })}
+                        className="field mt-1.5 font-normal"
+                      />
+                    </label>
+                    <label className="block text-base font-semibold">
+                      Folder
+                      <input
+                        type="text"
+                        value={settings.githubSync.folder}
+                        onChange={(e) => updateGitHubSync({ folder: e.target.value })}
+                        className="field mt-1.5 font-normal"
+                      />
+                    </label>
                   </div>
-                  <input
-                    type="password"
-                    value={settings.githubSync.token}
-                    onChange={(e) => updateGitHubSync({ token: e.target.value })}
-                    placeholder="Fine-grained PAT (Contents: Read & Write on that private repo)"
-                    className="w-full rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
-                  />
+                  <label className="block text-base font-semibold">
+                    Token, with read and write access to that repository
+                    <input
+                      type="password"
+                      value={settings.githubSync.token}
+                      onChange={(e) => updateGitHubSync({ token: e.target.value })}
+                      className="field mt-1.5 font-normal"
+                    />
+                  </label>
 
                   <button
                     type="button"

@@ -37,9 +37,9 @@ export function PrintModal() {
             {/* Print toolbar — hidden on actual paper */}
             <header className="print:hidden flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-6 py-3.5">
               <div>
-                <h2 className="font-hand text-2xl text-ink">Print Index Cards</h2>
+                <h2 className="font-hand text-2xl text-ink">Print the cards</h2>
                 <p className="font-sans text-[14px] text-ink-muted">
-                  {title} · {cards.length} card{cards.length === 1 ? '' : 's'}
+                  {title}, {cards.length} card{cards.length === 1 ? '' : 's'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -51,7 +51,7 @@ export function PrintModal() {
                       layout === '4x6' ? 'bg-accent text-paper' : 'text-ink-soft'
                     }`}
                   >
-                    4×6 Card Stock
+                    4 by 6 cards
                   </button>
                   <button
                     type="button"
@@ -60,7 +60,7 @@ export function PrintModal() {
                       layout === 'a4-2up' ? 'bg-accent text-paper' : 'text-ink-soft'
                     }`}
                   >
-                    A4 Cut-Sheet
+                    A4 sheets to cut
                   </button>
                 </div>
                 <label className="inline-flex items-center gap-1.5 font-sans text-[15px] text-ink-soft">
@@ -79,7 +79,7 @@ export function PrintModal() {
                     onChange={(e) => setShowNotes(e.target.checked)}
                     className="accent-[#B5321A]"
                   />
-                  Notes
+                  Your words
                 </label>
                 <button
                   type="button"
@@ -130,7 +130,7 @@ export function PrintModal() {
                           № {String(idx + 1).padStart(3, '0')}
                         </span>
                         <span className="font-note text-[15px] text-[#52483e]">
-                          {cardThemes.join(' · ')}
+                          {cardThemes.join(', ')}
                         </span>
                       </div>
 
@@ -147,7 +147,7 @@ export function PrintModal() {
 
                       <footer className="flex items-center justify-between border-t border-[#6e5a44]/20 pt-2 font-serif text-[12.5px] text-[#52483e]">
                         <span>
-                          {authorName(card.author)}, <em>{card.bookTitle}</em>
+                          {authorName(card.author) && `${authorName(card.author)}, `}<em>{card.bookTitle}</em>
                         </span>
                         <span>{loc}</span>
                       </footer>

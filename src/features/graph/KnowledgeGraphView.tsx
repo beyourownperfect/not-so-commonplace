@@ -437,14 +437,13 @@ export function KnowledgeGraphView() {
       <aside aria-label="Graph settings" className="flex flex-col gap-3 px-5 pb-4 pt-4 sm:px-8 lg:w-[270px] lg:shrink-0 lg:px-7">
         <h1 className="font-hand text-[29px] leading-tight">Graph</h1>
         <label className="text-base font-semibold">
-          Find
+          Find a theme, book or word
           <input
             type="search"
             value={find}
             onChange={(e) => setFind(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && matches[0] && choose(matches[0].id)}
-            placeholder="A theme, book or word"
-            className="mt-1.5 block min-h-[46px] w-full bg-white px-3 text-[17px] font-normal text-pine placeholder:text-[#4a6361]"
+            className="mt-1.5 block min-h-[46px] w-full bg-white px-3 text-[17px] font-normal text-pine"
           />
         </label>
         {q && (

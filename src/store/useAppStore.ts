@@ -158,6 +158,12 @@ interface AppState {
   pinCardToBoard: (cardId: string, boardId?: string) => Promise<void>;
 }
 
+/** Names a chapter after what its first card is about. */
+function chapterName(card: Card | undefined, themes: Theme[]): string {
+  const about = themes.find((t) => card?.themes.includes(t.id))?.name ?? card?.bookTitle;
+  return about ? `On ${about}`.slice(0, 120) : 'Chapter';
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
   activeTab: 'home',
@@ -509,7 +515,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     });
     audioEngine.play('trash');
-    get().notify(`Cleared ${trashIds.length} discarded note${trashIds.length === 1 ? '' : 's'}.`);
+    get().notify(`Deleted ${trashIds.length} quote${trashIds.length === 1 ? '' : 's'} for good.`);
     await get().refresh();
     autoSync.schedulePush();
   },
@@ -588,7 +594,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     if (get().selectedBookFilter === bookId) set({ selectedBookFilter: null });
     audioEngine.play('trash');
-    get().notify('Removed book and its cards from local library.');
+    get().notify('Removed the book and its quotes.');
     await get().refresh();
     autoSync.schedulePush();
   },
@@ -619,7 +625,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const now = new Date().toISOString();
     const board: TabletopBoard = {
       id: uid('board'),
-      title: title.trim() || 'Untitled Outline',
+      title: title.trim() || 'Chapter',
       intro: '',
       items: [],
       createdAt: now,
@@ -670,7 +676,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       : get().boards.find((b) => b.id === get().activeBoardId) ?? get().boards[0];
 
     if (!target) {
-      target = await get().createBoard('My first chapter');
+      target = await get().createBoard(chapterName(get().cards.find((c) => c.id === cardId), get().themes));
     }
 
     if (target.items.some((i) => i.cardId === cardId)) {
