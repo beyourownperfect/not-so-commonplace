@@ -1,3 +1,4 @@
+import { isStarterCard } from '../lib/vault';
 import { create } from 'zustand';
 import { audioEngine } from '../audio/engine';
 import { db, recordTombstone } from '../db/database';
@@ -123,6 +124,8 @@ interface AppState {
   keepCard: (id: string, change?: (card: Card) => Partial<Card>) => Promise<boolean>;
   toggleFavorite: (id: string) => Promise<void>;
   moveToTrash: (id: string) => Promise<void>;
+  /** Moves the quotes that shipped with older versions of the app to Trash, once on each device. */
+  removeStarterCards: () => Promise<boolean>;
   restoreFromTrash: (id: string) => Promise<void>;
   deletePermanently: (id: string) => Promise<void>;
   emptyTrash: () => Promise<void>;
@@ -163,6 +166,8 @@ function chapterName(card: Card | undefined, themes: Theme[]): string {
   const about = themes.find((t) => card?.themes.includes(t.id))?.name ?? card?.bookTitle;
   return about ? `On ${about}`.slice(0, 120) : 'Chapter';
 }
+
+const SAMPLES_REMOVED_KEY = 'commonplace_samples_removed_v1';
 
 export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
@@ -230,6 +235,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }
 
+    // Before the first sync starts, so the two never write at the same time
+    const samplesMoved = await get().removeStarterCards();
+
     const cleanupSync = autoSync.init({
       getConfig: () => get().settings.githubSync,
       onStatus: (syncState, message, syncedAt) => {
@@ -241,9 +249,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       onDataPulled: async () => {
         await get().refresh();
         get().notify('Your vault is up to date.', 'calm');
+        await get().removeStarterCards();
       },
     });
 
+    if (samplesMoved) autoSync.schedulePush();
     set({ initialized: true });
     return cleanupSync;
   },
@@ -458,6 +468,27 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().notify('Let go. You can get it back from Trash.');
     await get().refresh();
     autoSync.schedulePush();
+  },
+
+  removeStarterCards: async () => {
+    // Once only, so a sample the reader brings back from Trash stays
+    if (localStorage.getItem(SAMPLES_REMOVED_KEY)) return false;
+    const now = new Date().toISOString();
+    let moved = 0;
+    await db.transaction('rw', db.cards, async () => {
+      const samples = (await db.cards.toArray()).filter((c) => isStarterCard(c) && c.status !== 'trash');
+      for (const c of samples) {
+        await db.cards.update(c.id, { status: 'trash', deletedAt: now, updatedAt: now });
+      }
+      moved = samples.length;
+    });
+    // None here yet may mean the vault is still on its way, so look again after the next sync
+    if (moved === 0) return false;
+    localStorage.setItem(SAMPLES_REMOVED_KEY, 'yes');
+    get().notify(`Moved ${moved} sample quote${moved === 1 ? '' : 's'} to Trash.`);
+    await get().refresh();
+    autoSync.schedulePush();
+    return true;
   },
 
   restoreFromTrash: async (id) => {
