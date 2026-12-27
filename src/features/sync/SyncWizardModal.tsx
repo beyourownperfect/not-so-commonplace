@@ -24,12 +24,12 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
 
   const handleTestAndEnable = async () => {
     if (!cfg.owner.trim() || !cfg.repo.trim() || !cfg.token.trim()) {
-      setErrorMsg('Please fill in your GitHub username, private repo name, and token.');
+      setErrorMsg('Please fill in your GitHub username, repository name and token.');
       return;
     }
     setTesting(true);
     setErrorMsg(null);
-    setResultMsg('Connecting gently to your private GitHub vault…');
+    setResultMsg('Connecting to your vault…');
     try {
       updateGitHubSync({ autoSync: true });
       await autoSync.runSync('full');
@@ -38,8 +38,8 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
         throw new Error(state.syncMessage || 'Could not reach repository.');
       }
       audioEngine.play('celebrate');
-      setResultMsg(state.syncMessage || 'Connected! Auto-sync is now live.');
-      notify('Auto cross-device sync is enabled!', 'joy');
+      setResultMsg(state.syncMessage || 'Connected. Sync is on.');
+      notify('Sync is on.', 'joy');
     } catch (err) {
       updateGitHubSync({ autoSync: false });
       setResultMsg(null);
@@ -63,7 +63,7 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-label="Private GitHub Vault setup wizard"
+            aria-label="Set up sync"
             initial={{ opacity: 0, y: 16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.98 }}
@@ -71,9 +71,9 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="font-hand text-3xl text-ink">2-Minute Vault Setup</h2>
+                <h2 className="font-hand text-3xl text-ink">Set up sync</h2>
                 <p className="font-serif text-[15px] text-ink-soft">
-                  Sync highlights silently across every laptop and phone.
+                  Keep the same quotes on every device.
                 </p>
               </div>
               <button
@@ -102,7 +102,7 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
                   }`}
                 >
                   {step > n ? <Check className="h-3 w-3" /> : <span>{n}</span>}
-                  <span>{n === 1 ? 'Repo' : n === 2 ? 'Token' : 'Connect'}</span>
+                  <span>{n === 1 ? 'Repository' : n === 2 ? 'Token' : 'Connect'}</span>
                 </button>
               ))}
             </div>
@@ -110,10 +110,10 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
             {step === 1 && (
               <div className="space-y-4 rounded-xl border border-border bg-card p-5 font-serif text-[15.5px] leading-relaxed text-ink-soft">
                 <p className="flex items-center gap-2 font-medium text-ink">
-                  <Lock className="h-4 w-4 text-accent" /> Step 1 — Create a Private Vault Repo
+                  <Lock className="h-4 w-4 text-accent" /> Make a private repository
                 </p>
                 <p>
-                  Create a <strong>private</strong> empty GitHub repository to hold your notes as versioned JSON — completely separate from the public app code.
+                  Create a <strong>private</strong> empty GitHub repository to hold your vault. Keep it separate from the app’s own code.
                 </p>
                 <a
                   href="https://github.com/new?name=not-so-commonplace-vault&visibility=private"
@@ -121,23 +121,27 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-4 py-2 font-sans text-[15px] font-medium text-accent hover:bg-accent hover:text-paper"
                 >
-                  Open GitHub New Repo <ExternalLink className="h-3.5 w-3.5" />
+                  Open GitHub <ExternalLink className="h-3.5 w-3.5" />
                 </a>
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
-                  <input
-                    type="text"
-                    value={cfg.owner}
-                    onChange={(e) => updateGitHubSync({ owner: e.target.value })}
-                    placeholder="GitHub username"
-                    className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={cfg.repo}
-                    onChange={(e) => updateGitHubSync({ repo: e.target.value })}
-                    placeholder="not-so-commonplace-vault"
-                    className="rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
-                  />
+                  <label className="block text-base font-semibold">
+                    GitHub username
+                    <input
+                      type="text"
+                      value={cfg.owner}
+                      onChange={(e) => updateGitHubSync({ owner: e.target.value })}
+                      className="field mt-1.5 font-normal"
+                    />
+                  </label>
+                  <label className="block text-base font-semibold">
+                    Repository name
+                    <input
+                      type="text"
+                      value={cfg.repo}
+                      onChange={(e) => updateGitHubSync({ repo: e.target.value })}
+                      className="field mt-1.5 font-normal"
+                    />
+                  </label>
                 </div>
                 <div className="flex justify-end">
                   <button
@@ -153,11 +157,11 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
 
             {step === 2 && (
               <div className="space-y-4 rounded-xl border border-border bg-card p-5 font-serif text-[15.5px] leading-relaxed text-ink-soft">
-                <p className="font-medium text-ink">Step 2 — Create a Minimal Fine-Grained Token</p>
+                <p className="font-medium text-ink">Make a token for that repository</p>
                 <ol className="list-decimal space-y-1.5 pl-5 text-[14.5px]">
-                  <li>Choose <strong>Only select repositories</strong> → pick <code>{cfg.repo || 'not-so-commonplace-vault'}</code>.</li>
-                  <li>Under <strong>Repository permissions → Contents</strong>, select <strong>Read and write</strong>.</li>
-                  <li>Generate the token and paste it below. It stays strictly inside this browser’s local storage.</li>
+                  <li>Choose <strong>Only select repositories</strong> and pick <code>{cfg.repo || 'not-so-commonplace-vault'}</code>.</li>
+                  <li>Under <strong>Repository permissions, Contents</strong>, select <strong>Read and write</strong>.</li>
+                  <li>Generate the token and paste it below. It stays in this browser.</li>
                 </ol>
                 <a
                   href="https://github.com/settings/personal-access-tokens/new"
@@ -165,15 +169,17 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-4 py-2 font-sans text-[15px] font-medium text-accent hover:bg-accent hover:text-paper"
                 >
-                  Open GitHub Token Page <ExternalLink className="h-3.5 w-3.5" />
+                  Open the token page <ExternalLink className="h-3.5 w-3.5" />
                 </a>
-                <input
-                  type="password"
-                  value={cfg.token}
-                  onChange={(e) => updateGitHubSync({ token: e.target.value })}
-                  placeholder="github_pat_…"
-                  className="w-full rounded-lg border border-border bg-paper px-3 py-2 font-sans text-[15px] text-ink focus:border-accent focus:outline-none"
-                />
+                <label className="block text-base font-semibold">
+                  Token
+                  <input
+                    type="password"
+                    value={cfg.token}
+                    onChange={(e) => updateGitHubSync({ token: e.target.value })}
+                    className="field mt-1.5 font-normal"
+                  />
+                </label>
                 <div className="flex justify-between">
                   <button
                     type="button"
@@ -196,7 +202,7 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
             {step === 3 && (
               <div className="space-y-4 rounded-xl border border-border bg-card p-5">
                 <p className="font-serif text-[15.5px] leading-relaxed text-ink-soft">
-                  Ready to connect <strong className="text-ink">{cfg.owner || 'your'}/{cfg.repo}</strong>. Auto-sync will pull on open, debounce edits into a single calm commit, and resolve deletions safely using tombstones.
+                  Ready to connect <strong className="text-ink">{cfg.owner ? `${cfg.owner}/${cfg.repo}` : 'your repository'}</strong>. The app will fetch your vault when it opens and save your changes as you make them.
                 </p>
 
                 <button
@@ -206,7 +212,7 @@ export function SyncWizardModal({ open, onClose }: SyncWizardModalProps) {
                   className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent py-2.5 font-sans text-[15px] font-medium text-paper hover:opacity-90 disabled:opacity-50"
                 >
                   <Cloud className="h-4 w-4" />
-                  {testing ? 'Connecting…' : 'Test & Enable Auto-Sync'}
+                  {testing ? 'Connecting…' : 'Connect and turn on sync'}
                 </button>
 
                 {resultMsg && (

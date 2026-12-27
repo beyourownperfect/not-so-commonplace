@@ -100,14 +100,14 @@ export function ImportModal() {
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setBusy(true);
-    setStatusMessage('Quietly reading your file…');
+    setStatusMessage('Reading your file…');
 
     try {
       const file = files[0];
       const lower = file.name.toLowerCase();
 
       if (lower.endsWith('.pdf')) {
-        setStatusMessage('Scanning PDF pages for highlights & margin notes…');
+        setStatusMessage('Looking for highlights and notes…');
         const result = await extractPdfHighlights(file);
         // Recognise a PDF imported before by its highlight positions, whatever it is called now
         const knownBookId = findBookIdByPositions(result.highlights, await db.cards.toArray());
@@ -123,8 +123,8 @@ export function ImportModal() {
         });
 
         if (result.looksScanned) {
-          notify('This PDF appears to be scanned images without OCR text.', 'warn');
-          setStatusMessage('No selectable text found (scanned PDF). You can still add quotes manually.');
+          notify('This PDF is made of scanned pictures, with no text to read.', 'warn');
+          setStatusMessage('No text found. You can still type quotes in yourself.');
           await refresh();
           return;
         }
@@ -201,14 +201,14 @@ export function ImportModal() {
         } else if (result.highlights.length > 0) {
           audioEngine.play('chink');
           notify('All highlights from this PDF are already in your vault.');
-          setStatusMessage('No duplicates added — everything is already safely stored.');
+          setStatusMessage('Nothing new to add.');
         } else {
-          notify('No embedded highlights found in this PDF yet.');
-          setStatusMessage('Book saved locally. Zero embedded /Highlight annotations were detected.');
+          notify('No highlights found in this PDF.');
+          setStatusMessage('The book is saved on this device. Highlight it, save the PDF and add it again.');
         }
         await refresh();
       } else if (lower.endsWith('.epub')) {
-        setStatusMessage('Opening EPUB archive…');
+        setStatusMessage('Opening the book…');
         const parsed = await parseEpubFile(file, file.name);
         const bookTitle = fallbackTitle.trim() || parsed.title;
         const bookAuthor = fallbackAuthor.trim() || parsed.author;
@@ -236,8 +236,8 @@ export function ImportModal() {
           fallbackAuthor.trim() || 'Unknown Author',
         );
         if (parsed.length === 0) {
-          notify('No highlights could be parsed from that file.', 'warn');
-          setStatusMessage('Try Kindle My Clippings.txt, KOReader JSON, or blank-line-separated quotes.');
+          notify('No quotes found in that file.', 'warn');
+          setStatusMessage('Try My Clippings.txt from a Kindle, a KOReader export, or a text file with a blank line between quotes.');
           return;
         }
 
@@ -422,33 +422,37 @@ export function ImportModal() {
                     <BookOpen className="h-6 w-6" />
                   </div>
                   <p className="font-serif text-lg text-ink">
-                    {busy ? 'Reading your pages…' : 'Drop a .pdf, .epub, or highlight file here'}
+                    {busy ? 'Reading your pages…' : 'Drop a file here, or tap to choose one'}
                   </p>
                   <p className="mt-1 font-sans text-[15px] text-ink-muted">
-                    Adobe/Edge PDFs · Kindle HTML &amp; Clippings · ReadEra JSON · EPUB reader · Markdown
+                    PDF, EPUB, Kindle, KOReader, ReadEra or plain text
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    value={fallbackTitle}
-                    onChange={(e) => setFallbackTitle(e.target.value)}
-                    placeholder="Optional book title override"
-                    className="rounded-xl border border-border bg-card px-3.5 py-2.5 font-serif text-[15px] text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={fallbackAuthor}
-                    onChange={(e) => setFallbackAuthor(e.target.value)}
-                    placeholder="Optional author override"
-                    className="rounded-xl border border-border bg-card px-3.5 py-2.5 font-serif text-[15px] text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
-                  />
+                  <label className="block text-base font-semibold">
+                    Book title, if the file has it wrong
+                    <input
+                      type="text"
+                      value={fallbackTitle}
+                      onChange={(e) => setFallbackTitle(e.target.value)}
+                      className="field mt-1.5 font-normal"
+                    />
+                  </label>
+                  <label className="block text-base font-semibold">
+                    Author, if the file has it wrong
+                    <input
+                      type="text"
+                      value={fallbackAuthor}
+                      onChange={(e) => setFallbackAuthor(e.target.value)}
+                      className="field mt-1.5 font-normal"
+                    />
+                  </label>
                 </div>
 
                 <div className="rounded-xl border border-border/80 bg-card/50 p-3.5 font-serif text-[14px] leading-relaxed text-ink-soft">
                   <FileText className="mr-1.5 inline h-3.5 w-3.5 text-accent" />
-                  <strong>PDFs</strong> extract all embedded highlights automatically and stay local so you can jump back to the exact page. <strong>Kindle EPUBs</strong>: export notes as HTML (or drop a DRM-free EPUB to highlight inside our reader).{' '}
+                  A <strong>PDF</strong> brings in the lines you highlighted, and stays on this device so you can go back to the page. From <strong>Kindle</strong>, export your notebook. An <strong>EPUB</strong> without copy protection opens here for you to highlight.{' '}
                   <button
                     type="button"
                     onClick={() => setMode('guide')}
@@ -467,44 +471,44 @@ export function ImportModal() {
             ) : mode === 'guide' ? (
               <div className="mt-5 space-y-3.5 font-serif text-[15px] leading-relaxed text-ink-soft">
                 <p className="font-hand text-2xl text-ink">
-                  Best way to highlight so imports work effortlessly
+                  How to highlight so it comes in cleanly
                 </p>
 
                 <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
                   <p className="font-sans text-[14px] font-semibold text-accent">
-                    Microsoft Edge · PDFs (Laptop / Desktop)
+                    PDF in Microsoft Edge
                   </p>
                   <p>
-                    1. Select text → right-click → <strong>Highlight</strong> (yellow, green, pink, or blue automatically map to card-stock colors).<br />
-                    2. Right-click the highlight → <strong>Add comment</strong> to save your note.<br />
+                    1. Select the text, right-click and choose <strong>Highlight</strong> (yellow, green, pink, or blue set the card color).<br />
+                    2. Right-click the highlight and choose <strong>Add comment</strong> to save your note.<br />
                     3. Press <strong>Ctrl + S</strong> to save, then drop that PDF right into “From a file”.
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
                   <p className="font-sans text-[14px] font-semibold text-accent">
-                    Adobe Acrobat · PDFs
+                    PDF in Adobe Acrobat
                   </p>
                   <p>
-                    Use the standard <strong>Highlight Text</strong> tool (not the freehand pencil!), add optional sticky-note comments, press <strong>Ctrl + S</strong>, and upload the PDF. Re-uploading later only imports <em>new</em> highlights—never duplicates.
+                    Use the standard <strong>Highlight Text</strong> tool (not the freehand pencil), add optional sticky-note comments, press <strong>Ctrl + S</strong>, and upload the PDF. Re-uploading later only imports <em>new</em> highlights, never duplicates.
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
                   <p className="font-sans text-[14px] font-semibold text-accent">
-                    Kindle App · EPUBs (Recommended)
+                    Kindle app
                   </p>
                   <p>
-                    1. Open your book in the Kindle app → tap the <strong>Notebook</strong> icon.<br />
-                    2. Tap <strong>Share / Export</strong> → <strong>Export Notebook</strong> (email yourself the <code>.html</code> file).<br />
-                    3. Upload that <code>.html</code> file here — title, author, page, chapter, and notes import automatically.<br />
+                    1. Open your book in the Kindle app and tap the <strong>Notebook</strong> icon.<br />
+                    2. Tap <strong>Share / Export</strong> and choose <strong>Export Notebook</strong> (email yourself the <code>.html</code> file).<br />
+                    3. Upload that <code>.html</code> file here. The title, author, page, chapter, and notes import automatically.<br />
                     <span className="text-ink-muted text-[13.5px]">Using a Kindle e-reader via USB? Upload <code>documents/My Clippings.txt</code>.</span>
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
                   <p className="font-sans text-[14px] font-semibold text-accent">
-                    ReadEra · Phone
+                    ReadEra on a phone
                   </p>
                   <p>
                     For PDFs, make sure highlights are saved inside the PDF file before uploading. For EPUB quotes collected in ReadEra, export your ReadEra JSON backup (or share quotes into a <code>.txt</code> file) and drop it into “From a file”.
@@ -512,7 +516,7 @@ export function ImportModal() {
                 </div>
 
                 <div className="rounded-xl border border-dashed border-amber-600/35 bg-amber-50/50 p-3.5 text-[14px] text-amber-950 dark:bg-amber-950/25 dark:text-amber-100">
-                  <strong>Avoid:</strong> Scanned image-only PDFs (without OCR text) and freehand drawn lines — apps can’t extract text from flat pictures.
+                  <strong>Avoid:</strong> Scanned image-only PDFs (without OCR text) and freehand drawn lines. There is no text in them to read.
                 </div>
 
                 <div className="flex justify-end pt-1">
@@ -527,45 +531,55 @@ export function ImportModal() {
               </div>
             ) : (
               <form onSubmit={(e) => void handleQuickSave(e)} className="mt-5 space-y-4">
-                <textarea
-                  required
-                  rows={4}
-                  value={qText}
-                  onChange={(e) => setQText(e.target.value)}
-                  placeholder="The line you want to keep"
-                  className="w-full rounded-xl border border-border bg-card px-4 py-3 font-serif text-[17px] leading-relaxed text-ink placeholder:text-ink-muted/60 focus:border-accent focus:outline-none"
-                />
+                <label className="block text-base font-semibold">
+                  The quote
+                  <textarea
+                    required
+                    rows={4}
+                    value={qText}
+                    onChange={(e) => setQText(e.target.value)}
+                    className="field mt-1.5 py-2 font-normal"
+                  />
+                </label>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <input
-                    type="text"
-                    value={qBook}
-                    onChange={(e) => setQBook(e.target.value)}
-                    placeholder="Book title"
-                    className="rounded-xl border border-border bg-card px-3 py-2 font-serif text-[15px] text-ink focus:border-accent focus:outline-none sm:col-span-1"
-                  />
-                  <input
-                    type="text"
-                    value={qAuthor}
-                    onChange={(e) => setQAuthor(e.target.value)}
-                    placeholder="Author"
-                    className="rounded-xl border border-border bg-card px-3 py-2 font-serif text-[15px] text-ink focus:border-accent focus:outline-none"
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    value={qPage}
-                    onChange={(e) => setQPage(e.target.value)}
-                    placeholder="Page #"
-                    className="rounded-xl border border-border bg-card px-3 py-2 font-serif text-[15px] text-ink focus:border-accent focus:outline-none"
-                  />
+                  <label className="block text-base font-semibold">
+                    Book title
+                    <input
+                      type="text"
+                      value={qBook}
+                      onChange={(e) => setQBook(e.target.value)}
+                      className="field mt-1.5 font-normal"
+                    />
+                  </label>
+                  <label className="block text-base font-semibold">
+                    Author
+                    <input
+                      type="text"
+                      value={qAuthor}
+                      onChange={(e) => setQAuthor(e.target.value)}
+                      className="field mt-1.5 font-normal"
+                    />
+                  </label>
+                  <label className="block text-base font-semibold">
+                    Page
+                    <input
+                      type="number"
+                      min={1}
+                      value={qPage}
+                      onChange={(e) => setQPage(e.target.value)}
+                      className="field mt-1.5 font-normal"
+                    />
+                  </label>
                 </div>
-                <textarea
-                  rows={2}
-                  value={qReflection}
-                  onChange={(e) => setQReflection(e.target.value)}
-                  placeholder="Say it your way (optional)"
-                  className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 font-note text-[17px] text-ink focus:border-accent focus:outline-none"
-                />
+                <label className="block text-base font-semibold">
+                  Say it your way, if you like
+                  <textarea
+                    rows={2}
+                    value={qReflection}
+                    onChange={(e) => setQReflection(e.target.value)}
+                    className="field mt-1.5 py-2 font-normal"
+                  />
+                </label>
                 <div className="flex flex-wrap gap-1.5">
                   {(Object.keys(CARD_KIND_META) as CardKind[]).map((k) => (
                     <button

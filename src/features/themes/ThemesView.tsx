@@ -56,7 +56,7 @@ function AllCovers() {
       <h1 className="title-xl">Your covers</h1>
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <label className="w-full max-w-[420px] text-base font-semibold">
-          Find a quote
+          Find a quote by word, author or book
           <input
             type="search"
             value={query}
@@ -64,7 +64,6 @@ function AllCovers() {
               setQuery(e.target.value);
               setShown(PAGE);
             }}
-            placeholder="A word, an author or a book"
             className="field mt-1.5 font-normal"
           />
         </label>
@@ -134,13 +133,12 @@ function AllCovers() {
             className="flex max-w-[460px] items-end gap-3"
           >
             <label className="flex-1 text-base font-semibold">
-              Start a new cover
+              Name a new cover
               <input
                 type="text"
                 value={name}
                 maxLength={60}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Patience"
                 className="field mt-1.5 font-normal"
               />
             </label>

@@ -30,7 +30,7 @@ export function LibraryView() {
         a.title.localeCompare(b.title),
     );
   }, [books, live]);
-  const authors = [...new Set(shelf.map((b) => b.author))].sort((a, b) => a.localeCompare(b));
+  const authors = [...new Set(shelf.map((b) => b.author))].filter(authorName).sort((a, b) => a.localeCompare(b));
   const book = author ? undefined : shelf.find((b) => b.id === bookId) ?? shelf[0];
   const shownCards = author
     ? live.filter((c) => c.author === author)
@@ -75,7 +75,7 @@ export function LibraryView() {
                 b.hidden ? 'opacity-60' : ''
               }`}
             >
-              <Cover art={bookArt(b.title)} title={b.title} note={b.hidden ? `${authorName(b.author)}. Hidden` : authorName(b.author)} />
+              <Cover art={bookArt(b.title)} title={b.title} note={b.hidden ? [authorName(b.author), 'Hidden'].filter(Boolean).join('. ') : authorName(b.author)} />
             </button>
           ))}
           <button
@@ -134,7 +134,7 @@ function BookQuotes({
           <div className="flex min-w-0 flex-col gap-1.5">
             <h2 className="title-lg [overflow-wrap:anywhere]">{book?.title ?? authorName(author ?? '')}</h2>
             <p className="text-[17px]">
-              {book && `${authorName(book.author)}. `}
+              {book && authorName(book.author) && `${authorName(book.author)}. `}
               {count(filed, 'quote')} filed, {waiting} waiting.
             </p>
           </div>

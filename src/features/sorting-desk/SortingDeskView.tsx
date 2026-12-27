@@ -26,7 +26,6 @@ import {
 const BATCH = 10;
 const KINDS = Object.keys(CARD_KIND_META) as CardKind[];
 const COLORS = Object.keys(STOCK_COLOR_META) as CardStockColor[];
-const FIRST_THEMES = ['Loneliness', 'Friendship', 'Life', 'Courage', 'Wisdom', 'Happiness'];
 
 interface Done {
   message: string;
@@ -332,8 +331,7 @@ function DeskCard({
                 rows={3}
                 value={form.reflection}
                 onChange={(e) => change({ reflection: e.target.value })}
-                placeholder="Write it as if you were explaining it to a friend"
-                className="mt-1.5 block w-full resize-y bg-transparent font-sans text-[18px] leading-normal placeholder:text-ink-muted sm:text-[19px]"
+                className="mt-1.5 block w-full resize-y bg-transparent font-sans text-[18px] leading-normal sm:text-[19px]"
               />
             </label>
           </div>
@@ -399,21 +397,7 @@ function DeskCard({
                 })}
               </div>
             ) : (
-              <div className="flex flex-col gap-2">
-                <p className="text-base">A theme is a cover you file quotes under. Start with one of these, or name your own.</p>
-                <div className="flex flex-wrap gap-2">
-                  {FIRST_THEMES.map((name) => (
-                    <button
-                      key={name}
-                      type="button"
-                      onClick={() => void createTheme(name)}
-                      className="min-h-[44px] rounded-full border-2 border-ink px-4 text-base font-semibold"
-                    >
-                      {name}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <p className="text-base">A theme is a cover you file quotes under. Name your first one.</p>
             )}
             <form
               onSubmit={(e) => {
@@ -422,15 +406,16 @@ function DeskCard({
               }}
               className="flex max-w-[360px] items-end gap-2"
             >
+              <label className="flex-1 text-base font-semibold">
+                Name a new theme
               <input
                 type="text"
-                aria-label="New theme"
                 value={newTheme}
                 maxLength={60}
                 onChange={(e) => setNewTheme(e.target.value)}
-                placeholder="Name a new theme"
-                className="min-h-[44px] w-full border-0 border-b-2 border-ink bg-transparent text-[17px] placeholder:text-ink-muted"
+                className="min-h-[44px] w-full border-0 border-b-2 border-ink bg-transparent text-[17px] font-normal"
               />
+              </label>
               <button
                 type="submit"
                 disabled={!newTheme.trim()}

@@ -10,7 +10,7 @@ import { buildGraph, endId } from '../src/features/graph/graphData';
 import { deskForm, editDraft, filingPatch } from '../src/features/sorting-desk/deskDrafts';
 import { mergeVaults } from '../src/features/sync/merge';
 import { formatRoute, parseRoute, type Route } from '../src/lib/route';
-import { authorName, bridgedPairs, quoteOfTheDay, readProgress, suggestForTheme } from '../src/lib/vault';
+import { authorName, bridgedPairs, quoteOfTheDay, readProgress, sourceLine, suggestForTheme } from '../src/lib/vault';
 
 const at = '2026-01-01T00:00:00.000Z';
 
@@ -164,6 +164,11 @@ describe('what Home and the covers show', () => {
     expect(authorName('Writer,Anna')).toBe('Anna Writer');
     expect(authorName('Anna Writer')).toBe('Anna Writer');
     expect(authorName('Anna Writer, Bo Penn')).toBe('Anna Writer, Bo Penn');
+  });
+
+  it('never shows the stand-in an import stores when a file names no author', () => {
+    const c = card('c1', { author: 'Unknown Author', locator: { type: 'pdf', page: 4 } });
+    expect(sourceLine(c)).toBe('Book b1, page 4');
   });
 });
 

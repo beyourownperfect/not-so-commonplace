@@ -91,15 +91,20 @@ export function bridgedPairs(boards: TabletopBoard[]): { from: string; to: strin
   });
 }
 
+/** What imports store when a file names no author. Kept as stored, never shown. */
+const NO_AUTHOR = new Set(['Unknown Author', 'Clipped']);
+
 /** "Surname,First", as many e-books store it, shown the way it is said. Display only. */
 export function authorName(author: string): string {
+  if (NO_AUTHOR.has(author.trim())) return '';
   const m = /^([^,]+),([^,\s][^,]*)$/.exec(author);
   return m ? `${m[2]} ${m[1]}` : author;
 }
 
 export function sourceLine(c: Card, opts: { book?: boolean } = {}): string {
   const where = c.locator.page ? `page ${c.locator.page}` : c.locator.chapter ?? '';
-  return [opts.book === false ? '' : `${authorName(c.author)}, ${c.bookTitle}`, where].filter(Boolean).join(', ');
+  const source = opts.book === false ? [] : [authorName(c.author), c.bookTitle];
+  return [...source, where].filter(Boolean).join(', ');
 }
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

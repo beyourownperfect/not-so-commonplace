@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 
 type Shared = Pick<
   InputHTMLAttributes<HTMLElement>,
-  'id' | 'className' | 'placeholder' | 'aria-label'
+  'id' | 'className' | 'aria-label'
 >;
 
 interface DraftFieldProps extends Shared {

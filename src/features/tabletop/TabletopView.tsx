@@ -60,14 +60,13 @@ export function TabletopView() {
       className="flex w-full max-w-[420px] items-end gap-3"
     >
       <label className="flex-1 text-base font-semibold">
-        Start a new chapter
+        Name a new chapter
         <input
           type="text"
           value={title}
           maxLength={120}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="On being alone"
-          className="mt-1 block min-h-[44px] w-full border-0 border-b-2 border-current bg-transparent text-[17px] font-normal placeholder:text-current placeholder:opacity-70"
+          className="mt-1 block min-h-[44px] w-full border-0 border-b-2 border-current bg-transparent text-[17px] font-normal"
         />
       </label>
       <button type="submit" disabled={!title.trim()} className="btn-sun">
@@ -368,14 +367,15 @@ function TableCard({
           aria-hidden="true"
           className={`absolute left-0 top-1/2 h-1 bg-sun ${after ? 'right-0' : 'right-1/2'}`}
         />
-        <DraftField
-          value={item.bridgeNote}
-          rows={5}
-          aria-label={after ? 'Thought that joins this card to the next' : 'Closing thought'}
-          placeholder={after ? 'Join them in your words' : 'Close with your own thought'}
-          onSave={(note) => onBridge(item.id, note)}
-          className="relative w-[152px] resize-y bg-white p-3 text-base font-medium leading-[1.4] text-pine placeholder:text-[#4a6361]"
-        />
+        <label className="relative flex w-[152px] flex-col bg-white text-[14px] font-bold text-pine">
+          <span className="px-3 pt-2.5">{after ? 'What joins them' : 'Closing thought'}</span>
+          <DraftField
+            value={item.bridgeNote}
+            rows={4}
+            onSave={(note) => onBridge(item.id, note)}
+            className="w-full resize-y bg-transparent px-3 pb-3 pt-1 text-base font-medium leading-[1.4]"
+          />
+        </label>
       </div>
     </div>
   );
@@ -397,18 +397,14 @@ function Chapter({
   onPrint: () => void;
 }) {
   const prose =
-    'block w-full resize-y bg-transparent text-[19px] leading-[1.6] placeholder:text-ink-muted sm:text-[20px]';
+    'block w-full resize-y border-l-4 border-sun bg-transparent pl-4 text-[19px] font-normal leading-[1.6] sm:text-[20px]';
   const rows = (text: string) => Math.max(2, Math.ceil(text.length / 62) + text.split('\n').length - 1);
   return (
     <article className="on-color mx-auto flex w-full max-w-[760px] flex-col gap-5 bg-white px-5 py-7 sm:p-14">
-      <DraftField
-        value={board.intro}
-        rows={rows(board.intro)}
-        aria-label="Opening"
-        placeholder="Open the chapter in your own words"
-        onSave={onIntro}
-        className={prose}
-      />
+      <label className="flex flex-col gap-1.5 text-[15px] font-semibold">
+        Your opening
+        <DraftField value={board.intro} rows={rows(board.intro)} onSave={onIntro} className={prose} />
+      </label>
       {entries.map(({ item, card }, i) => (
         <div key={item.id} className="flex flex-col gap-5">
           <blockquote className="flex flex-col gap-1.5 sm:ml-7">
@@ -417,14 +413,15 @@ function Chapter({
             </p>
             <footer className="text-[15px]">{sourceLine(card)}</footer>
           </blockquote>
-          <DraftField
-            value={item.bridgeNote}
-            rows={rows(item.bridgeNote)}
-            aria-label={`Your words after quote ${i + 1}`}
-            placeholder={i === entries.length - 1 ? 'Close the chapter' : 'Go on in your own words'}
-            onSave={(note) => onBridge(item.id, note)}
-            className={prose}
-          />
+          <label className="flex flex-col gap-1.5 text-[15px] font-semibold">
+            {i === entries.length - 1 ? 'Your closing' : 'What joins this to the next'}
+            <DraftField
+              value={item.bridgeNote}
+              rows={rows(item.bridgeNote)}
+              onSave={(note) => onBridge(item.id, note)}
+              className={prose}
+            />
+          </label>
         </div>
       ))}
       <div className="flex flex-wrap gap-3 pt-2">
@@ -467,12 +464,11 @@ function MoreCards({
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <h2 className="title-lg">More cards for this table</h2>
         <label className="w-full max-w-[340px] text-base font-semibold">
-          Find a card
+          Find a card by word, theme or book
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="A word, a theme or a book"
             className="field mt-1.5 font-normal"
           />
         </label>

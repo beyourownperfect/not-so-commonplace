@@ -1,4 +1,5 @@
 import type { Card, TabletopBoard } from '../../db/schema';
+import { authorName } from '../../lib/vault';
 
 /**
  * Pure generator turning a Tabletop synthesis board into a clean, publication-ready Markdown essay
@@ -34,7 +35,7 @@ export function buildBoardEssayMarkdown(board: TabletopBoard, cards: Card[]): st
       sourceIndex.set(key, num);
       sources.push({
         key,
-        label: `*${card.bookTitle}* — ${card.author}${loc ? ` (${loc})` : ''}`,
+        label: `*${card.bookTitle}*${authorName(card.author) && ` — ${card.author}`}${loc ? ` (${loc})` : ''}`,
       });
     }
 

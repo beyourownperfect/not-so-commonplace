@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../db/database';
 import { pdfjsLib } from '../features/import/pdfExtractor';
 import { findEchoes } from '../lib/echoes';
-import { authorName, visibleCards } from '../lib/vault';
+import { authorName, sourceLine, visibleCards } from '../lib/vault';
 import { useAppStore } from '../store/useAppStore';
 import { DraftField } from './DraftField';
 import { FormattedQuote } from './FormattedQuote';
@@ -210,7 +210,6 @@ export function SourceBacktracker() {
                   value={card.reflection}
                   onSave={(reflection) => void updateCard(card.id, { reflection })}
                   rows={3}
-                  placeholder="Write it as if you were explaining it to a friend"
                   className="field w-full"
                 />
               </div>
@@ -284,7 +283,7 @@ export function SourceBacktracker() {
                         </p>
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[14px] text-ink-muted">
                           <span className="font-serif">
-                            {echo.bookTitle}, {authorName(echo.author)}
+                            {sourceLine(echo)}
                           </span>
                           <span className="inline-flex items-center gap-1 font-sans text-[14px] text-accent">
                             <Link2 className="h-3 w-3" />

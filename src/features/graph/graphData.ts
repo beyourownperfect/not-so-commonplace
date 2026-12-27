@@ -53,7 +53,8 @@ export function buildGraph(
   for (const b of books) {
     if (!visible.some((c) => c.bookId === b.id)) continue;
     const book = add('book', b.id, b.title, 8);
-    links.push({ source: book, target: add('author', b.author, authorName(b.author), 7) });
+    const author = authorName(b.author);
+    if (author) links.push({ source: book, target: add('author', b.author, author, 7) });
   }
   for (const c of visible) {
     const kept = c.status === 'kept';

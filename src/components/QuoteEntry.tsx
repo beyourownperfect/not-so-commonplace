@@ -56,14 +56,13 @@ export function QuoteEntry({
         {card.status === 'inbox' && '. Waiting at the Desk'}
       </p>
       <label className="text-base font-semibold">
-        Your words
+        Say it your way
         <DraftField
           key={card.id}
           value={card.reflection}
           onSave={(reflection) => void updateCard(card.id, { reflection })}
           rows={Math.min(8, Math.max(1, Math.ceil(card.reflection.length / 70)))}
-          placeholder="Say it your way"
-          className="mt-1 block min-h-[44px] w-full resize-y border-0 border-b-2 border-ink bg-transparent px-0 py-2 text-[18px] font-normal leading-normal placeholder:text-ink-muted"
+          className="mt-1 block min-h-[44px] w-full resize-y border-0 border-b-2 border-ink bg-transparent px-0 py-2 text-[18px] font-normal leading-normal"
         />
       </label>
       <div className="flex flex-wrap items-center gap-x-5">

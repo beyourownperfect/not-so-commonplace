@@ -36,7 +36,7 @@ export function EpubReaderModal() {
       try {
         const local = await db.bookFiles.get(bookId);
         if (!local) {
-          notify('Local EPUB file is not stored on this device.', 'warn');
+          notify('This book’s file is not on this device.', 'warn');
           openBookReader(null);
           return;
         }
@@ -46,7 +46,7 @@ export function EpubReaderModal() {
           setChapterIdx(Math.max(0, Math.min(initialChapterIndex, parsed.chapters.length - 1)));
         }
       } catch (err) {
-        notify(err instanceof Error ? err.message : 'Could not open EPUB file.', 'warn');
+        notify(err instanceof Error ? err.message : 'Could not open that EPUB.', 'warn');
         openBookReader(null);
       } finally {
         setLoading(false);
@@ -89,11 +89,11 @@ export function EpubReaderModal() {
           <header className="flex items-center justify-between border-b border-border px-6 py-3.5">
             <div className="min-w-0">
               <p className="font-sans text-[14px] text-ink-muted">
-                Quiet EPUB Reader · Select any passage or click a paragraph to highlight
+                Select a passage, or click a paragraph, to save it
               </p>
               <h2 className="truncate font-serif text-xl font-medium text-ink">
                 {book?.title ?? epub?.title ?? 'Loading…'}
-                {chapter ? <span className="ml-2 text-ink-muted">· {chapter.title}</span> : null}
+                {chapter ? <span className="ml-2 text-ink-muted">{chapter.title}</span> : null}
               </h2>
             </div>
             <div className="flex items-center gap-2">
@@ -215,7 +215,7 @@ export function EpubReaderModal() {
                     onClick={() => void handleSaveHighlight()}
                     className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 font-sans text-[15px] font-medium text-paper hover:opacity-90"
                   >
-                    <Highlighter className="h-3.5 w-3.5" /> Capture Highlight
+                    <Highlighter className="h-3.5 w-3.5" /> Save the quote
                   </button>
                 </div>
               </motion.div>
