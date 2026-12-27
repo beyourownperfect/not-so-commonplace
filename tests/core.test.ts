@@ -11,6 +11,7 @@ import {
   parseReadEraJson,
 } from '../src/features/import/clippingsParser';
 import { extractTextForQuadPoints, type PdfTextItemLike } from '../src/features/import/pdfExtractor';
+import { findBookIdByPositions, planPdfImport } from '../src/features/import/pdfRepair';
 import { findEchoes } from '../src/lib/echoes';
 import { cleanHighlightText, computeFingerprint } from '../src/lib/text';
 
@@ -50,13 +51,13 @@ describe('extractTextForQuadPoints', () => {
   it('slices mid-line highlights accurately and returns surrounding context', () => {
     const items: PdfTextItemLike[] = [
       { str: 'Before line text. ', transform: [12, 0, 0, 12, 10, 500], width: 100, height: 12 },
-      { str: '0123456789ABCDEF', transform: [12, 0, 0, 12, 110, 500], width: 160, height: 12 },
+      { str: 'ab cdef ghij klm', transform: [12, 0, 0, 12, 110, 500], width: 160, height: 12 },
       { str: ' Following words here.', transform: [12, 0, 0, 12, 270, 500], width: 120, height: 12 },
     ];
-    // Highlight only middle half of second item: x from 150 to 230
-    const quad = [150, 512, 230, 512, 150, 498, 230, 498];
+    // Highlight only the middle of the second item, slightly off the word edges
+    const quad = [143, 512, 228, 512, 143, 498, 228, 498];
     const result = extractTextForQuadPoints(items, quad);
-    expect(result.text).toBe('456789AB');
+    expect(result.text).toBe('cdef ghij');
     expect(result.contextBefore).toContain('Before line text');
     expect(result.contextAfter).toContain('Following words');
   });
@@ -73,6 +74,185 @@ describe('extractTextForQuadPoints', () => {
     ];
     const result = extractTextForQuadPoints(items, quads);
     expect(result.text).toBe('First line Second line');
+  });
+});
+
+describe('PDF highlights saved as one box over several lines', () => {
+  const lines = ['He was thirty-', 'nine and always', 'sought wis-', 'dom.', 'Wisdom waited.'];
+  const items: PdfTextItemLike[] = lines.map((str, i) => ({
+    str,
+    transform: [12, 0, 0, 12, 72, 700 - i * 18],
+    width: 300,
+    height: 12,
+    hasEOL: true,
+  }));
+  const quad = [72, 714, 372, 714, 72, 644, 372, 644];
+
+  it('keeps a space at line ends, keeps real hyphens and joins split words', () => {
+    expect(extractTextForQuadPoints(items, quad).text).toBe(
+      'He was thirty-nine and always sought wisdom.',
+    );
+  });
+
+  it('handles a line end reported as its own empty item', () => {
+    const split = items.flatMap((i) => [
+      { ...i, hasEOL: false },
+      { ...i, str: '', width: 0, hasEOL: true },
+    ]);
+    expect(extractTextForQuadPoints(split, quad).text).toBe(
+      'He was thirty-nine and always sought wisdom.',
+    );
+  });
+});
+
+describe('exact highlight boundaries', () => {
+  const line = (str: string, row: number): PdfTextItemLike => ({
+    str,
+    transform: [14, 0, 0, 14, 72, 700 - row * 18],
+    width: str.length * 7,
+    height: 14,
+    hasEOL: true,
+  });
+  const items = [
+    line('The day began. She opened the', 0),
+    line('window and let the sea in. Then', 1),
+    line('nothing happened for a week.', 2),
+  ];
+  // Tall line boxes that touch their neighbours, as PDF readers draw them
+  const box = (row: number, from: number, to: number) => {
+    const [x1, x2] = [72 + from * 7, 72 + to * 7];
+    const [top, bottom] = [700 - row * 18 + 14, 700 - row * 18 - 6];
+    return [x1, top, x2, top, x1, bottom, x2, bottom];
+  };
+
+  it('starts and ends on the highlighted words, not at the line edges', () => {
+    const result = extractTextForQuadPoints(items, [...box(0, 15, 29), ...box(1, 0, 26)]);
+    expect(result.text).toBe('She opened the window and let the sea in.');
+    expect(result.contextBefore).toBe('The day began.');
+    expect(result.contextAfter).toBe('Then nothing happened for a week.');
+  });
+
+  it('reads each word once when boxes overlap', () => {
+    const result = extractTextForQuadPoints(items, [...box(1, 0, 26), ...box(1, 0, 26)]);
+    expect(result.text).toBe('window and let the sea in.');
+  });
+
+  it('keeps or drops a partly covered word as a whole', () => {
+    expect(extractTextForQuadPoints(items, box(0, 16, 25.4)).text).toBe('She opened');
+  });
+});
+
+describe('planPdfImport', () => {
+  const book = { id: 'b1', title: 'Book' };
+  const quadAt = (n: number) => [72, 100 + n, 372, 100 + n, 72, 60 + n, 372, 60 + n];
+  const highlight = (n: number, text: string) => ({
+    text,
+    note: '',
+    page: 1,
+    quadPoints: quadAt(n),
+    stockColor: 'cream' as const,
+    contextBefore: '',
+    contextAfter: '',
+  });
+  const card = async (n: number, text: string, patch: Partial<Card> = {}): Promise<Card> => ({
+    id: `c${n}`,
+    bookId: 'b1',
+    bookTitle: 'Book',
+    author: 'Author',
+    text,
+    kind: 'quote',
+    themes: [],
+    reflection: '',
+    favorite: false,
+    status: 'inbox',
+    stockColor: 'cream',
+    locator: { type: 'pdf', page: 1, quadPoints: quadAt(n) },
+    fingerprint: await computeFingerprint('Book', text),
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...patch,
+  });
+
+  it('repairs untouched cards, leaves edited and trashed ones, and adds no duplicates', async () => {
+    const cards = [
+      await card(1, 'We alwaysmiss it.'),
+      await card(2, 'My own trimmed words.', {
+        status: 'kept',
+        fingerprint: await computeFingerprint('Book', 'Then mytrimmed words.'),
+      }),
+      await card(3, 'Let thisgo.', { status: 'trash' }),
+    ];
+    const highlights = [
+      highlight(1, 'We always miss it.'),
+      highlight(2, 'Then my trimmed words.'),
+      highlight(3, 'Let this go.'),
+      highlight(4, 'A brand new line.'),
+    ];
+    const plan = await planPdfImport(book, highlights, cards);
+    expect(plan.repairs.map((r) => [r.id, r.text])).toEqual([['c1', 'We always miss it.']]);
+    expect(plan.fresh.map((f) => f.highlight.text)).toEqual(['A brand new line.']);
+  });
+
+  it('never repairs a card whose letters differ from the page', async () => {
+    const plan = await planPdfImport(
+      book,
+      [highlight(1, 'Different words entirely.')],
+      [await card(1, 'We alwaysmiss it.')],
+    );
+    expect(plan).toEqual({ fresh: [], repairs: [], repeats: [] });
+  });
+
+  it('trims cards that older versions read from whole lines', async () => {
+    const old = await card(1, 'The day began. She opened thewindow. Then');
+    const exact = {
+      ...highlight(1, 'She opened the window.'),
+      quadPoints: [120, 101, 372, 101, 120, 81, 372, 81, 72, 81, 200, 81, 72, 61, 200, 61],
+      rect: quadAt(1),
+    };
+    const plan = await planPdfImport(book, [exact], [old]);
+    expect(plan.fresh).toEqual([]);
+    expect(plan.repairs[0]).toMatchObject({ id: 'c1', text: 'She opened the window.' });
+    expect(plan.repairs[0].locator.quadPoints).toEqual(exact.quadPoints);
+
+    const { id: _id, previousText: _previous, ...patch } = plan.repairs[0];
+    const again = await planPdfImport(book, [exact], [{ ...old, ...patch }]);
+    expect(again).toEqual({ fresh: [], repairs: [], repeats: [] });
+  });
+
+  it('keeps two highlights that share one outline as two cards', async () => {
+    const first = { ...highlight(1, 'She opened the window.'), rect: quadAt(1), quadPoints: quadAt(500) };
+    const second = { ...highlight(1, 'Nothing happened.'), rect: quadAt(1), quadPoints: quadAt(600) };
+    const old = await card(1, 'She opened thewindow. Nothing happened.');
+    const plan = await planPdfImport(book, [first, second], [old]);
+    expect(plan.repairs).toHaveLength(1);
+    expect(plan.fresh.map((f) => f.highlight.text)).toEqual(['Nothing happened.']);
+  });
+
+  it('drops a highlight repeated inside a longer one, but never one with a note', async () => {
+    const long = { ...highlight(0, 'We always miss it when it is gone.'), quadPoints: quadAt(0) };
+    const repeat = { ...highlight(2, 'miss it when'), quadPoints: quadAt(2) };
+    const plan = await planPdfImport(book, [long, repeat], [await card(2, 'miss it when')]);
+    expect(plan.repeats.map((r) => r.id)).toEqual(['c2']);
+    expect(plan.fresh.map((f) => f.highlight.text)).toEqual([long.text]);
+
+    const noted = await planPdfImport(book, [long, { ...repeat, note: 'Mine' }], []);
+    expect(noted.fresh).toHaveLength(2);
+  });
+
+  it('keeps one live card when the same highlight was made twice, however often it is imported', async () => {
+    const twice = [highlight(1, 'She opened the window.'), highlight(1, 'She opened the window.')];
+    const live = await card(1, 'She opened the window.');
+    const trashed = { ...live, id: 'c9', status: 'trash' as const };
+    const nothing = { fresh: [], repairs: [], repeats: [] };
+    expect(await planPdfImport(book, twice, [live])).toEqual(nothing);
+    expect(await planPdfImport(book, twice, [live, trashed])).toEqual(nothing);
+    expect(await planPdfImport(book, twice, [trashed, live])).toEqual(nothing);
+  });
+
+  it('recognises a renamed PDF by its highlight positions', async () => {
+    const cards = await Promise.all([1, 2, 3].map((n) => card(n, `Text ${n}`)));
+    expect(findBookIdByPositions([1, 2, 3].map((n) => highlight(n, 'x')), cards)).toBe('b1');
+    expect(findBookIdByPositions([7, 8, 9].map((n) => highlight(n, 'x')), cards)).toBeNull();
   });
 });
 

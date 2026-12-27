@@ -16,6 +16,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { parseCompanionHighlightFile } from './clippingsParser';
 import { parseEpubFile } from './epubParser';
 import { extractPdfHighlights } from './pdfExtractor';
+import { findBookIdByPositions, planPdfImport } from './pdfRepair';
 import { autoSync } from '../sync/autoSync';
 
 type ImportMode = 'file' | 'quick' | 'guide';
@@ -106,8 +107,11 @@ export function ImportModal() {
       if (lower.endsWith('.pdf')) {
         setStatusMessage('Scanning PDF pages for highlights & margin notes…');
         const result = await extractPdfHighlights(file);
-        const bookTitle = fallbackTitle.trim() || result.title;
-        const bookAuthor = fallbackAuthor.trim() || result.author;
+        // Recognise a PDF imported before by its highlight positions, whatever it is called now
+        const knownBookId = findBookIdByPositions(result.highlights, await db.cards.toArray());
+        const knownBook = knownBookId ? await db.books.get(knownBookId) : undefined;
+        const bookTitle = knownBook?.title ?? (fallbackTitle.trim() || result.title);
+        const bookAuthor = knownBook?.author ?? (fallbackAuthor.trim() || result.author);
 
         const book = await upsertBook(bookTitle, bookAuthor, 'pdf', {
           totalPages: result.totalPages,
@@ -123,15 +127,12 @@ export function ImportModal() {
           return;
         }
 
-        const existingFingerprints = new Set((await db.cards.toArray()).map((c) => c.fingerprint));
+        const plan = await planPdfImport(book, result.highlights, await db.cards.toArray());
         const baseMs = Date.now();
         const newCards: Card[] = [];
 
-        for (let idx = 0; idx < result.highlights.length; idx++) {
-          const h = result.highlights[idx];
-          const fp = await computeFingerprint(book.title, h.text);
-          if (existingFingerprints.has(fp)) continue;
-          existingFingerprints.add(fp);
+        for (let idx = 0; idx < plan.fresh.length; idx++) {
+          const { highlight: h, fingerprint: fp } = plan.fresh[idx];
           const ts = new Date(baseMs + idx).toISOString();
           newCards.push({
             id: uid('card'),
@@ -158,10 +159,39 @@ export function ImportModal() {
           });
         }
 
-        if (newCards.length > 0) {
-          await db.cards.bulkPut(newCards);
+        const { repaired, repeats } = await db.transaction('rw', db.cards, async () => {
+          const now = new Date().toISOString();
+          // Skip any card that changed while the PDF was being read
+          const updateIfUnchanged = async (id: string, text: string, patch: Partial<Card>) => {
+            const current = await db.cards.get(id);
+            if (!current || current.text !== text) return 0;
+            return db.cards.update(id, { ...patch, updatedAt: now });
+          };
+          let repairedCount = 0;
+          for (const { id, previousText, ...patch } of plan.repairs) {
+            repairedCount += await updateIfUnchanged(id, previousText, patch);
+          }
+          let repeatCount = 0;
+          for (const { id, previousText } of plan.repeats) {
+            repeatCount += await updateIfUnchanged(id, previousText, {
+              status: 'trash',
+              deletedAt: now,
+            });
+          }
+          if (newCards.length > 0) await db.cards.bulkPut(newCards);
+          return { repaired: repairedCount, repeats: repeatCount };
+        });
+
+        if (newCards.length > 0 || repaired > 0 || repeats > 0) {
           audioEngine.play('celebrate');
-          notify(`Imported ${newCards.length} new highlight${newCards.length === 1 ? '' : 's'} from ${book.title}!`, 'joy');
+          const summary = [
+            newCards.length > 0 ? `${newCards.length} new` : '',
+            repaired > 0 ? `${repaired} repaired` : '',
+            repeats > 0 ? `${repeats} repeated moved to Trash` : '',
+          ]
+            .filter(Boolean)
+            .join(', ');
+          notify(`Highlights from ${book.title}: ${summary}.`, 'joy');
           await refresh();
           autoSync.schedulePush();
           setOpen(false);

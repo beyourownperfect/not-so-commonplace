@@ -118,9 +118,13 @@ export function SortingDeskView() {
     setStockColor(current.stockColor);
     setSelectedThemes(current.themes.filter((id) => themes.some((t) => t.id === id)));
     setReflection(current.reflection);
-    setTextDraft(current.text);
     setFavorite(current.favorite);
   }, [current?.id]);
+
+  // Also follow the stored text, so a repair made while this card is open is not filed over
+  useEffect(() => {
+    if (current) setTextDraft(current.text);
+  }, [current?.id, current?.text]);
 
   // Drop deleted theme IDs cleanly if user deletes a theme
   useEffect(() => {
