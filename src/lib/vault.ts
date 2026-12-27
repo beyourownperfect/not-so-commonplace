@@ -4,6 +4,15 @@ import { contentWords } from './echoes';
 /** Cards that shipped with older versions of the app. Nobody collected them. */
 export const isStarterCard = (c: Card) => c.id.startsWith('card_seed_');
 
+const STARTER_BOOKS = new Set(['book_meditations', 'book_walden', 'book_letters_stoic']);
+
+/** Books worth a place on the shelf: a starter book leaves with its last quote. */
+export function shelfBooks(books: Book[], cards: Card[]): Book[] {
+  return books.filter(
+    (b) => !STARTER_BOOKS.has(b.id) || cards.some((c) => c.bookId === b.id && c.status !== 'trash'),
+  );
+}
+
 export function visibleCards(cards: Card[], books: Book[]): Card[] {
   const hidden = new Set(books.filter((b) => b.hidden).map((b) => b.id));
   return cards.filter((c) => c.status !== 'trash' && !hidden.has(c.bookId));

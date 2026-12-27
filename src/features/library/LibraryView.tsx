@@ -3,7 +3,7 @@ import { bookArt } from '../../art/covers';
 import { Cover } from '../../components/Cover';
 import { QuoteEntry, ShowMore } from '../../components/QuoteEntry';
 import type { Card } from '../../db/schema';
-import { authorName, count, inReadingOrder } from '../../lib/vault';
+import { authorName, count, inReadingOrder, shelfBooks } from '../../lib/vault';
 import { useAppStore } from '../../store/useAppStore';
 
 const PAGE = 20;
@@ -23,7 +23,7 @@ export function LibraryView() {
   const shelf = useMemo(() => {
     const size = new Map<string, number>();
     for (const c of live) size.set(c.bookId, (size.get(c.bookId) ?? 0) + 1);
-    return [...books].sort(
+    return shelfBooks(books, live).sort(
       (a, b) =>
         Number(Boolean(a.hidden)) - Number(Boolean(b.hidden)) ||
         (size.get(b.id) ?? 0) - (size.get(a.id) ?? 0) ||

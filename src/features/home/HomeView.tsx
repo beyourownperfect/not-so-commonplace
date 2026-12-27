@@ -7,6 +7,7 @@ import {
   count,
   quoteOfTheDay,
   readProgress,
+  shelfBooks,
   sourceLine,
   themesByCount,
   visibleCards,
@@ -268,7 +269,7 @@ export function HomeView() {
             what: WHAT.collect,
             foot: link(
               'library',
-              `${count(visible.length, 'quote')} from ${count(books.filter((b) => !b.hidden).length, 'book')}`,
+              `${count(visible.length, 'quote')} from ${count(shelfBooks(books, cards).filter((b) => !b.hidden).length, 'book')}`,
             ),
           },
           { name: 'Say it your way', what: WHAT.say, foot: link('desk', 'Sort at the Desk') },

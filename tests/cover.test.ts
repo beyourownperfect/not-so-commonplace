@@ -10,7 +10,7 @@ import { buildGraph, endId } from '../src/features/graph/graphData';
 import { deskForm, editDraft, filingPatch } from '../src/features/sorting-desk/deskDrafts';
 import { mergeVaults } from '../src/features/sync/merge';
 import { formatRoute, parseRoute, type Route } from '../src/lib/route';
-import { authorName, bridgedPairs, quoteOfTheDay, readProgress, sourceLine, suggestForTheme } from '../src/lib/vault';
+import { authorName, bridgedPairs, quoteOfTheDay, readProgress, shelfBooks, sourceLine, suggestForTheme } from '../src/lib/vault';
 
 const at = '2026-01-01T00:00:00.000Z';
 
@@ -142,6 +142,14 @@ describe('what Home and the covers show', () => {
     expect(readProgress(cards, books, themes)).toEqual({ empty: true, waiting: [], filed: [], readyTheme: null });
     const own = [1, 2, 3].map((n) => card(`own${n}`, { status: 'kept', themes: ['t1'] }));
     expect(readProgress([...cards, ...own], books, themes).readyTheme?.id).toBe('t1');
+  });
+
+  it('takes a sample book off the shelf once its quotes are gone, and no other book', () => {
+    const books = [book('book_walden'), book('b1')];
+    const sample = card('card_seed_2', { bookId: 'book_walden' });
+    expect(shelfBooks(books, [sample]).length).toBe(2);
+    expect(shelfBooks(books, [{ ...sample, status: 'trash' }]).map((b) => b.id)).toEqual(['b1']);
+    expect(shelfBooks(books, [card('mine', { bookId: 'book_walden' })]).length).toBe(2);
   });
 
   it('keeps one quote for the whole day', () => {
