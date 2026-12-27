@@ -548,4 +548,17 @@ describe('buildBoardEssayMarkdown (Phase 2D)', () => {
     expect(md).toContain('This anchors everything.');
     expect(md).toContain('1. *Walden* — Thoreau (p. 88)');
   });
+
+  it('puts your own words before the quote they are about', () => {
+    const card = {
+      id: 'c1', bookId: 'b1', bookTitle: 'Made Up', author: 'Nobody', text: 'An invented line.', kind: 'quote',
+      themes: [], reflection: 'What I make of it.', favorite: false, status: 'kept', stockColor: 'sage',
+      locator: { type: 'manual' }, fingerprint: 'f1', createdAt: '', updatedAt: '',
+    } satisfies Card;
+    const md = buildBoardEssayMarkdown(
+      { id: 'bd', title: 'T', intro: '', createdAt: '', updatedAt: '', items: [{ id: 'i1', cardId: 'c1', bridgeNote: '', order: 0 }] },
+      [card],
+    );
+    expect(md).toContain('What I make of it.\n\n> An invented line. [1]');
+  });
 });

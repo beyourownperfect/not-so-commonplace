@@ -27,15 +27,13 @@ import { slugify, uid } from '../../lib/text';
 import { count, sourceLine, visibleCards } from '../../lib/vault';
 import { useAppStore } from '../../store/useAppStore';
 import { triggerDownload } from '../sync/backup';
+import { inOrder, movedNotes, renumber, withoutItems, type MovedNotes } from './boardItems';
 import { buildBoardEssayMarkdown } from './exportEssay';
 
 interface Entry {
   item: BoardItem;
   card: Card;
 }
-
-const inOrder = (items: BoardItem[]) => [...items].sort((a, b) => a.order - b.order);
-const renumber = (items: BoardItem[]) => items.map((item, order) => ({ ...item, order }));
 
 export function TabletopView() {
   const boards = useAppStore((s) => s.boards);
@@ -128,6 +126,12 @@ function Board({ board }: { board: TabletopBoard }) {
   const openPrintModal = useAppStore((s) => s.openPrintModal);
   const notify = useAppStore((s) => s.notify);
   const [chapter, setChapter] = useState(false);
+  const [moved, setMoved] = useState<MovedNotes>({});
+  const [removed, setRemoved] = useState<{
+    before: Pick<TabletopBoard, 'intro' | 'items'>;
+    after: Pick<TabletopBoard, 'intro' | 'items'>;
+    hadNote: boolean;
+  } | null>(null);
 
   const entries = useMemo<Entry[]>(() => {
     const byId = new Map(cards.map((c) => [c.id, c]));
@@ -137,11 +141,24 @@ function Board({ board }: { board: TabletopBoard }) {
     });
   }, [board, cards]);
 
-  const editItems = (change: (items: BoardItem[]) => BoardItem[]) =>
-    editBoard(board.id, (b) => ({ items: renumber(change(inOrder(b.items))) }));
+  const editItems = (change: (items: BoardItem[]) => BoardItem[]) => {
+    setRemoved(null);
+    return editBoard(board.id, (b) => {
+      const items = renumber(change(inOrder(b.items)));
+      setMoved((known) => movedNotes(b.items, items, known));
+      return { items };
+    });
+  };
 
-  const setBridge = (itemId: string, bridgeNote: string) =>
-    void editItems((items) => items.map((i) => (i.id === itemId ? { ...i, bridgeNote } : i)));
+  const settle = (itemId: string) => setMoved(({ [itemId]: _, ...rest }) => rest);
+
+  const setBridge = (itemId: string, bridgeNote: string) => {
+    settle(itemId);
+    setRemoved(null);
+    void editBoard(board.id, (b) => ({
+      items: b.items.map((i) => (i.id === itemId ? { ...i, bridgeNote } : i)),
+    }));
+  };
 
   const move = (from: string, to: string) => {
     audioEngine.play('flip');
@@ -149,6 +166,32 @@ function Board({ board }: { board: TabletopBoard }) {
       const a = items.findIndex((i) => i.id === from);
       const b = items.findIndex((i) => i.id === to);
       return a < 0 || b < 0 ? items : arrayMove(items, a, b);
+    });
+  };
+
+  const remove = (itemId: string) => {
+    audioEngine.play('plop');
+    void editBoard(board.id, (b) => {
+      const before = { intro: b.intro, items: b.items };
+      const after = withoutItems(b, (i) => i.id === itemId);
+      const hadNote = Boolean(b.items.find((i) => i.id === itemId)?.bridgeNote.trim());
+      setMoved((known) => movedNotes(b.items, after.items, known));
+      setRemoved({ before, after, hadNote });
+      return after;
+    });
+  };
+
+  const undoRemove = () => {
+    if (!removed) return;
+    setRemoved(null);
+    void editBoard(board.id, (b) => {
+      // Anything written since would be lost, so leave the board alone
+      if (JSON.stringify({ intro: b.intro, items: b.items }) !== JSON.stringify(removed.after)) {
+        notify('This chapter has changed since, so put the card back from the list below.', 'warn');
+        return null;
+      }
+      setMoved((known) => movedNotes(b.items, removed.before.items, known));
+      return removed.before;
     });
   };
 
@@ -200,6 +243,19 @@ function Board({ board }: { board: TabletopBoard }) {
             </div>
           </div>
 
+          {removed && (
+            <div role="status" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[17px]">
+              <p>
+                Card removed.
+                {removed.hadNote &&
+                  ` Its note is kept, ${removed.after.intro === removed.before.intro ? 'after the card before it' : 'in your opening'}.`}
+              </p>
+              <button type="button" onClick={undoRemove} className="btn-text">
+                Undo
+              </button>
+            </div>
+          )}
+
           {entries.length === 0 ? (
             <p className="max-w-[560px] py-6 text-[18px] leading-normal">
               Nothing on this table yet. Pick cards from the list below, then write what joins them.
@@ -208,7 +264,10 @@ function Board({ board }: { board: TabletopBoard }) {
             <Chapter
               board={board}
               entries={entries}
-              onIntro={(intro) => void editBoard(board.id, () => ({ intro }))}
+              onIntro={(intro) => {
+                setRemoved(null);
+                void editBoard(board.id, () => ({ intro }));
+              }}
               onBridge={setBridge}
               onExport={() => void exportChapter()}
               onPrint={() => openPrintModal({ cards: entries.map((e) => e.card), title: board.title })}
@@ -223,10 +282,9 @@ function Board({ board }: { board: TabletopBoard }) {
                 entries={entries}
                 onMove={move}
                 onBridge={setBridge}
-                onRemove={(id) => {
-                  audioEngine.play('plop');
-                  void editItems((items) => items.filter((i) => i.id !== id));
-                }}
+                moved={moved}
+                onSettle={settle}
+                onRemove={remove}
               />
             </>
           )}
@@ -264,12 +322,24 @@ function Table({
   onMove,
   onBridge,
   onRemove,
+  moved,
+  onSettle,
 }: {
   entries: Entry[];
   onMove: (from: string, to: string) => void;
   onBridge: (itemId: string, note: string) => void;
   onRemove: (itemId: string) => void;
+  moved: MovedNotes;
+  onSettle: (itemId: string) => void;
 }) {
+  const cards = useAppStore((s) => s.cards);
+  const writtenFor = (itemId: string) => {
+    if (!(itemId in moved)) return undefined;
+    const meant = cards.find((c) => c.id === moved[itemId]);
+    if (!meant) return moved[itemId] ? 'Written for a card that is gone' : 'Written as your closing';
+    const words = meant.text.replace(/==|__/g, '').split(/\s+/);
+    return `Written to lead to “${words.slice(0, 5).join(' ')}${words.length > 5 ? '…' : ''}”`;
+  };
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
@@ -293,6 +363,8 @@ function Table({
                 onMove={onMove}
                 onBridge={onBridge}
                 onRemove={onRemove}
+                writtenFor={writtenFor(item.id)}
+                onSettle={onSettle}
               />
             ))}
           </div>
@@ -310,12 +382,17 @@ function TableCard({
   onMove,
   onBridge,
   onRemove,
+  writtenFor,
+  onSettle,
 }: Entry & {
   before?: string;
   after?: string;
   onMove: (from: string, to: string) => void;
   onBridge: (itemId: string, note: string) => void;
   onRemove: (itemId: string) => void;
+  /** Set when the note was written before the cards around it changed. */
+  writtenFor?: string;
+  onSettle: (itemId: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id });
@@ -367,15 +444,25 @@ function TableCard({
           aria-hidden="true"
           className={`absolute left-0 top-1/2 h-1 bg-sun ${after ? 'right-0' : 'right-1/2'}`}
         />
-        <label className="relative flex w-[152px] flex-col bg-white text-[14px] font-bold text-pine">
-          <span className="px-3 pt-2.5">{after ? 'What joins them' : 'Closing thought'}</span>
-          <DraftField
-            value={item.bridgeNote}
-            rows={4}
-            onSave={(note) => onBridge(item.id, note)}
-            className="w-full resize-y bg-transparent px-3 pb-3 pt-1 text-base font-medium leading-[1.4]"
-          />
-        </label>
+        <div className="relative w-[152px] bg-white text-[14px] text-pine">
+          <label className="flex flex-col font-bold">
+            <span className="px-3 pt-2.5">{after ? 'What joins them' : 'Closing thought'}</span>
+            <DraftField
+              value={item.bridgeNote}
+              rows={4}
+              onSave={(note) => onBridge(item.id, note)}
+              className="w-full resize-y bg-transparent px-3 pb-3 pt-1 text-base font-medium leading-[1.4]"
+            />
+          </label>
+          {writtenFor && (
+            <div className="bg-blush px-3 pt-2 leading-snug">
+              <p>{writtenFor}. Does it still fit?</p>
+              <button type="button" onClick={() => onSettle(item.id)} className="btn-text text-[14px]">
+                It fits
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -407,6 +494,12 @@ function Chapter({
       </label>
       {entries.map(({ item, card }, i) => (
         <div key={item.id} className="flex flex-col gap-5">
+          {card.reflection.trim() && (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[15px] font-semibold">In your words</p>
+              <p className="whitespace-pre-line text-[19px] leading-[1.6] sm:text-[20px]">{card.reflection}</p>
+            </div>
+          )}
           <blockquote className="flex flex-col gap-1.5 sm:ml-7">
             <p className="font-hand text-[20px] leading-[1.4] sm:text-[22px]">
               <FormattedQuote text={card.text} />

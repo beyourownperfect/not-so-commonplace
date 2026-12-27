@@ -14,6 +14,7 @@ import {
   type Theme,
 } from '../db/schema';
 import { autoSync, type SyncState } from '../features/sync/autoSync';
+import { withoutItems } from '../features/tabletop/boardItems';
 import { computeFingerprint, pickCoverColor, slugify, uid } from '../lib/text';
 
 export type NavTab = 'home' | 'desk' | 'themes' | 'library' | 'shuffle' | 'tabletop' | 'graph' | 'trash';
@@ -168,6 +169,16 @@ function chapterName(card: Card | undefined, themes: Theme[]): string {
 }
 
 const SAMPLES_REMOVED_KEY = 'commonplace_samples_removed_v1';
+
+/** Takes deleted cards off every board, keeping the notes written after them. Call it in a transaction. */
+async function takeOffBoards(cardIds: string[]) {
+  const gone = new Set(cardIds);
+  const now = new Date().toISOString();
+  for (const b of await db.boards.toArray()) {
+    if (!b.items.some((i) => gone.has(i.cardId))) continue;
+    await db.boards.update(b.id, { ...withoutItems(b, (i) => gone.has(i.cardId)), updatedAt: now });
+  }
+}
 
 export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
@@ -510,16 +521,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await db.transaction('rw', [db.cards, db.tombstones, db.boards], async () => {
       await db.cards.delete(id);
       await recordTombstone('card', id);
-      const boards = await db.boards.toArray();
-      const now = new Date().toISOString();
-      for (const b of boards) {
-        if (b.items.some((i) => i.cardId === id)) {
-          await db.boards.update(b.id, {
-            items: b.items.filter((i) => i.cardId !== id).map((it, idx) => ({ ...it, order: idx })),
-            updatedAt: now,
-          });
-        }
-      }
+      await takeOffBoards([id]);
     });
     audioEngine.play('trash');
     await get().refresh();
@@ -531,19 +533,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await db.transaction('rw', [db.cards, db.tombstones, db.boards], async () => {
       await db.cards.bulkDelete(trashIds);
       await recordTombstone('card', trashIds);
-      const trashSet = new Set(trashIds);
-      const boards = await db.boards.toArray();
-      const now = new Date().toISOString();
-      for (const b of boards) {
-        if (b.items.some((i) => trashSet.has(i.cardId))) {
-          await db.boards.update(b.id, {
-            items: b.items
-              .filter((i) => !trashSet.has(i.cardId))
-              .map((it, idx) => ({ ...it, order: idx })),
-            updatedAt: now,
-          });
-        }
-      }
+      await takeOffBoards(trashIds);
     });
     audioEngine.play('trash');
     get().notify(`Deleted ${trashIds.length} quote${trashIds.length === 1 ? '' : 's'} for good.`);
@@ -614,7 +604,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   deleteBook: async (bookId) => {
-    await db.transaction('rw', [db.books, db.cards, db.bookFiles, db.tombstones], async () => {
+    await db.transaction('rw', [db.books, db.cards, db.bookFiles, db.tombstones, db.boards], async () => {
       const bookCards = await db.cards.where('bookId').equals(bookId).toArray();
       const cardIds = bookCards.map((c) => c.id);
       await db.books.delete(bookId);
@@ -622,6 +612,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await db.cards.bulkDelete(cardIds);
       await recordTombstone('book', bookId);
       await recordTombstone('card', cardIds);
+      await takeOffBoards(cardIds);
     });
     if (get().selectedBookFilter === bookId) set({ selectedBookFilter: null });
     audioEngine.play('trash');
